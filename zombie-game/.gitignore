@@ -1,0 +1,5 @@
+# automated-test artifacts (screenshots)
+test/shots/
+
+# the import-check stub for `three` (recreated by test/check.mjs)
+node_modules/

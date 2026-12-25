@@ -170,7 +170,44 @@ export class WeaponSystem {
     this._dir = new THREE.Vector3();
     this._origin = new THREE.Vector3();
     this._muzzleWorld = new THREE.Vector3();
+    if (this.world && !this.world.onExplode) {
+      this.world.onExplode = (x, y, z) => this._applyExplosion(x, y, z);
+    }
   }
+  // barrel explosions: radial damage + knockback for zombies & player
+  // (triggered by World.explodeAt via world.onExplode, incl. chain reactions)
+  _applyExplosion(x, y, z) {
+    const R = 6.5, DMG = 130;
+    const center = new THREE.Vector3(x, y, z);
+    if (this.zombies && this.zombies.zombies) {
+      for (const zb of [...this.zombies.zombies]) {
+        if (!zb.alive) continue;
+        const d = zb.pos.distanceTo(center);
+        if (d > R + 1) continue;
+        const fall = 1 - Math.max(0, (d - 1) / R);
+        const dir = zb.pos.clone().sub(center);
+        dir.y = Math.max(0.25, dir.y * 0.2 + 0.4);
+        dir.normalize();
+        const res = zb.takeDamage(DMG * fall, 'body', dir, this.fx, this.audio);
+        this.stats.hits++;
+        if (res.killed) {
+          this.stats.kills++;
+          if (this.fx && this.fx.spawnDebris) {
+            this.fx.spawnDebris(zb.pos.clone().add(new THREE.Vector3(0, 1, 0)), dir, 14, { power: 1.3, size: 0.1, life: 1.3 });
+          }
+        }
+        if (this.onHit) this.onHit(zb, false, res.killed, 'body');
+      }
+    }
+    if (this.player && this.player.alive) {
+      const pd = this.player.pos.clone().add(new THREE.Vector3(0, 1, 0)).distanceTo(center);
+      if (pd < R) {
+        const fall = 1 - Math.max(0, (pd - 1.5) / R);
+        this.player.takeDamage(55 * fall, { type: 'explosion' });
+      }
+    }
+  }
+
 
   reset() {
     for (const key of Object.keys(WEAPONS)) {
@@ -290,6 +327,14 @@ export class WeaponSystem {
     const muzzle = this.models[this.current].userData.muzzle.clone();
     this.models[this.current].localToWorld(muzzle);
     this.fx.muzzleFlash(muzzle, w.sound === 'shotgun' ? 1.6 : 1);
+    // ejected shell casing — tiny physics debris with gravity + bounce
+    if (this.fx && this.fx.spawnCasing) {
+      const right = new THREE.Vector3(Math.cos(this.player.yaw), 0, -Math.sin(this.player.yaw));
+      const eject = right.clone(); eject.y = 0.85;
+      const casingPos = this._origin.clone().addScaledVector(right, 0.22).addScaledVector(this._dir, 0.4);
+      casingPos.y -= 0.12;
+      this.fx.spawnCasing(casingPos, eject.normalize());
+    }
 
     if (this.onAmmoChanged) this.onAmmoChanged();
   }
@@ -355,10 +400,26 @@ export class WeaponSystem {
 
         const res = hitZombie.takeDamage(dmg, part, dir, this.fx, this.audio);
         this.stats.hits++;
-        if (res.killed) { this.stats.kills++; if (res.headshot) this.stats.headshots++; }
+        if (res.killed) {
+          this.stats.kills++;
+          if (res.headshot) this.stats.headshots++;
+          if (this.fx && this.fx.spawnDebris) {
+            this.fx.spawnDebris(hitPoint, dir, 12, { power: 1.1, size: 0.09, life: 1.2 });
+          }
+        }
         if (this.audio) this.audio.hitFlesh(part === 'head');
         if (this.onHit) this.onHit(hitZombie, part === 'head', res.killed, part);
       } else if (worldHit) {
+        if (worldHit.tag === 'explosive' && this.world.explodeAt) {
+          // shoot a fire barrel → explosion (damage via world.onExplode)
+          this.world.explodeAt(hitPoint.x, 0.6, hitPoint.z);
+          if (this.fx && this.fx.spawnExplosion) this.fx.spawnExplosion(hitPoint);
+          if (this.audio) {
+            if (this.audio.explosion) this.audio.explosion();
+            else this.audio.shot('shotgun');
+          }
+          continue;
+        }
         // wall impact
         this.fx.spawnSparks(hitPoint, worldHit.normal, w.pellets > 1 ? 3 : 6);
         this.fx.spawnDust(hitPoint, 4);
@@ -379,6 +440,7 @@ export class WeaponSystem {
           t,
           point: origin.clone().addScaledVector(dir, t),
           normal: new THREE.Vector3(0, 1, 0),
+          tag: 'ground',
         };
       }
     }
@@ -387,7 +449,7 @@ export class WeaponSystem {
       const t = rayAABB(origin, dir, c.min, c.max, best ? best.t : maxDist);
       if (t !== null && t > 0.01 && (!best || t < best.t)) {
         const point = origin.clone().addScaledVector(dir, t);
-        best = { t, point, normal: aabbNormal(c, point) };
+        best = { t, point, normal: aabbNormal(c, point), tag: c.tag };
       }
     }
     return best;

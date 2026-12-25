@@ -4,7 +4,7 @@
 
 export const WORLD = {
   size: 220,          // ground plane extent (meters)
-  fogDensity: 0.0135,
+  fogDensity: 0.0115,
   playerHeight: 1.72,
   playerRadius: 0.38,
   eyeHeight: 1.62,

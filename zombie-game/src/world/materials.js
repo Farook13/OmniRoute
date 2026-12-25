@@ -17,10 +17,11 @@ export function createMaterials() {
 
   // ----- roads: wet asphalt + puddle roughness + grain normal -----
   const roadMap = enhanceWithHD(roadTexture(21), 'road');
+  const roadRoughMap = enhanceWithHD(roadRoughnessTexture(21), 'road-rough');
   const road = std({
     map: roadMap,
     normalMap: normalFromTexture(roadMap, 1.8),
-    roughnessMap: roadRoughnessTexture(21),
+    roughnessMap: roadRoughMap,
     roughness: 1.0,
     metalness: 0.06,
     color: 0x8a8f94,
@@ -70,8 +71,8 @@ export function createMaterials() {
 
   // ----- facades: window frames recessed, ledges catch moonlight -----
   const facade = [facadeTexture(3, 0.14), facadeTexture(9, 0.1), facadeTexture(17, 0.2)]
-    .map((t) => std({
-      map: t,
+    .map((t, i) => std({
+      map: enhanceWithHD(t, 'facade' + i),
       normalMap: normalFromTexture(t, 2.0),
       roughness: 0.9,
       metalness: 0.03,
@@ -83,8 +84,8 @@ export function createMaterials() {
     map: enhanceWithHD(metalTexture(77), 'roof'),
     color: 0x666c70, roughness: 0.92, metalness: 0.25, envMapIntensity: 0.5,
   });
-  const wood = std({ color: 0x54402a, roughness: 0.95, envMapIntensity: 0.4 });
-  const stone = std({ color: 0x4a4a48, roughness: 1, envMapIntensity: 0.4 });
+  const wood = std({ map: enhanceWithHD(metalTexture(55), 'wood'), color: 0x9a7a58, roughness: 0.95, envMapIntensity: 0.4 });
+  const stone = std({ map: enhanceWithHD(wallTexture(23), 'concrete'), color: 0x8f8f8a, roughness: 1, envMapIntensity: 0.45 });
   const darkMetal = std({ color: 0x22252a, roughness: 0.7, metalness: 0.5, envMapIntensity: 1.0 });
 
   // ----- alpha-mapped foliage & cutout surfaces (20 MB edition) -----
@@ -92,6 +93,8 @@ export function createMaterials() {
   // together with the color map, so leaves/grass/fence wires clip
   // cleanly without transparent-sort artifacts or depth writes off.
   const leaf = leafTextures(41);
+  enhanceWithHD(leaf.map, 'leaf');
+  enhanceWithHD(leaf.alphaMap, 'leaf-alpha');
   const leafMat = std({
     map: leaf.map, alphaMap: leaf.alphaMap, color: 0xc9d4be,
     alphaTest: 0.38, side: THREE.DoubleSide,
@@ -104,6 +107,8 @@ export function createMaterials() {
   const foliage = std({ map: foliageMap, color: 0xb2bfa2, roughness: 1, envMapIntensity: 0.45 });
 
   const grass = grassTextures(43);
+  enhanceWithHD(grass.map, 'grass');
+  enhanceWithHD(grass.alphaMap, 'grass-alpha');
   const grassMat = std({
     map: grass.map, alphaMap: grass.alphaMap, color: 0x8b987c,
     alphaTest: 0.3, side: THREE.DoubleSide,
@@ -111,6 +116,8 @@ export function createMaterials() {
   });
 
   const chain = chainlinkTextures(47);
+  enhanceWithHD(chain.map, 'chainlink');
+  enhanceWithHD(chain.alphaMap, 'chainlink-alpha');
   const chainlink = std({
     map: chain.map, alphaMap: chain.alphaMap,
     alphaTest: 0.32, side: THREE.DoubleSide,
@@ -118,6 +125,8 @@ export function createMaterials() {
   });
 
   const iv = ivyTextures(53);
+  enhanceWithHD(iv.map, 'ivy');
+  enhanceWithHD(iv.alphaMap, 'ivy-alpha');
   const ivy = std({
     map: iv.map, alphaMap: iv.alphaMap,
     alphaTest: 0.3, side: THREE.DoubleSide,

@@ -87,8 +87,8 @@ def build_single_html(bundle: bytes) -> str:
     favicon = "data:image/png;base64," + base64.b64encode(
         open(os.path.join(GAME_ROOT, "assets", "favicon.png"), "rb").read()
     ).decode()
-    logo = "data:image/jpeg;base64," + base64.b64encode(
-        open(os.path.join(GAME_ROOT, "assets", "logo-web.jpg"), "rb").read()
+    logo = "data:image/png;base64," + base64.b64encode(
+        open(os.path.join(GAME_ROOT, "assets", "logo.png"), "rb").read()
     ).decode()
 
     html, n = re.subn(r'\s*<script type="importmap">.*?</script>', "", html, flags=re.S)
@@ -103,8 +103,8 @@ def build_single_html(bundle: bytes) -> str:
 
     assert html.count('href="assets/favicon.png"') == 1
     html = html.replace('href="assets/favicon.png"', f'href="{favicon}"')
-    assert html.count('src="assets/logo-web.jpg"') == 1
-    html = html.replace('src="assets/logo-web.jpg"', f'src="{logo}"')
+    assert html.count('src="assets/logo.png"') == 1
+    html = html.replace('src="assets/logo.png"', f'src="{logo}"')
 
     html, n = re.subn(
         r'<script type="module" src="\./src/main\.js"></script>',
@@ -126,7 +126,7 @@ def build_zip(single_html: str):
         z.writestr(arc("HOW-TO-PLAY.txt"), HOW_TO_PLAY)
         for rel in ("index.html", "style.css", "server.js", "README.md"):
             z.write(os.path.join(GAME_ROOT, rel), arc(rel))
-        for rel in ("assets/favicon.png", "assets/logo-web.jpg"):
+        for rel in ("assets/favicon.png", "assets/logo.png"):
             z.write(os.path.join(GAME_ROOT, rel), arc(rel))
         # HD texture pack (20 MB edition) — used by the hosted web version
         # (and the APK); the single-file HTML falls back to runtime

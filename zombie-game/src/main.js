@@ -12,6 +12,7 @@ import { ZombieManager } from './entities/Zombie.js';
 import { WaveDirector } from './systems/WaveDirector.js';
 import { Pickups } from './systems/Pickups.js';
 import { UI } from './ui/UI.js';
+import { initSettings } from './ui/Settings.js';
 import { TouchControls } from './input/TouchControls.js';
 import { Rain } from './fx/Weather.js';
 import { Environment } from './fx/Environment.js';
@@ -27,7 +28,7 @@ const renderer = new THREE.WebGLRenderer({
   antialias: !isCoarsePointer,      // save fill-rate on mobile GPUs
   powerPreference: 'high-performance',
 });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, isCoarsePointer ? 1.25 : 1.75));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, isCoarsePointer ? 1.5 : 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.4;
@@ -93,6 +94,7 @@ stages.push(() => {
   wireCallbacks();
   setupTouch();
   finalizeVisuals();
+  initSettings({ renderer, camera, scene, world: _world, player: _player, audio, touch, env: () => _env, gpuShadows: useShadows, ui });
   ui.boot(1.0, 'PRESS DEPLOY');
   ui.hideBoot();
   state = 'menu';

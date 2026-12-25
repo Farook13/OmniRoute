@@ -33,6 +33,7 @@ export class UI {
       pause: $('pause'),
       gameover: $('gameover'),
       controls: $('controls'),
+      settings: $('settings'),
       boot: $('boot'),
       bootFill: $('boot-fill'),
       bootText: $('boot-text'),
@@ -62,6 +63,8 @@ export class UI {
   hidePause() { this.el.pause.classList.add('hidden'); }
   showControls() { this.el.controls.classList.remove('hidden'); }
   hideControls() { this.el.controls.classList.add('hidden'); }
+  showSettings() { this.el.settings.classList.remove('hidden'); }
+  hideSettings() { this.el.settings.classList.add('hidden'); }
   showGameOver() { this.el.gameover.classList.remove('hidden'); }
   hideGameOver() { this.el.gameover.classList.add('hidden'); }
 

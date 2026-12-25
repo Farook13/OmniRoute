@@ -58,7 +58,7 @@ def run_esbuild():
     html = html.replace('src="assets/', 'src="./').replace('href="assets/', 'href="./')
     open(os.path.join(ASSETS, "index.html"), "w").write(html)
     shutil.copy(os.path.join(GAME_ROOT, "style.css"), os.path.join(ASSETS, "style.css"))
-    for fn in ("logo-web.jpg", "favicon.png"):
+    for fn in ("logo.png", "favicon.png"):
         shutil.copy(os.path.join(GAME_ROOT, "assets", fn), os.path.join(ASSETS, fn))
     # HD texture pack (20 MB edition): copied verbatim; the game loads
     # them via enhanceWithHD() and falls back to canvas textures if absent
@@ -108,7 +108,7 @@ def validate(apk_path: str):
             "AndroidManifest.xml", "classes.dex",
             "META-INF/MANIFEST.MF", "META-INF/CERT.SF", "META-INF/CERT.RSA",
             "assets/index.html", "assets/bundle.js", "assets/style.css",
-            "assets/logo-web.jpg", "assets/favicon.png",
+            "assets/logo.png", "assets/favicon.png",
         ):
             assert required in names, f"missing entry: {required}"
         hd_dir = os.path.join(GAME_ROOT, "assets", "hd")

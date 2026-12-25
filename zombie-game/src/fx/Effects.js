@@ -413,10 +413,103 @@ export class Effects {
     }
   }
 
+
+  // ---------- physics debris: chunks + ejected shell casings ----------
+  // pooled tetrahedra with velocity, gravity, ground bounce and spin
+  spawnDebris(pos, dir, count = 14, opts = {}) {
+    if (!this._debris) {
+      this._debris = [];
+      this._debrisGeo = new THREE.TetrahedronGeometry(1);
+      this._debrisMats = [0x8a7a63, 0x5a4a38, 0x9a8a70, 0xb08d3f]
+        .map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 1 }));
+      for (let i = 0; i < 160; i++) {
+        const m = new THREE.Mesh(this._debrisGeo, this._debrisMats[0]);
+        m.visible = false;
+        m.castShadow = false;
+        m.receiveShadow = true;
+        this.scene.add(m);
+        this._debris.push({
+          mesh: m, active: false, baseScale: 0.09,
+          vel: new THREE.Vector3(), axis: new THREE.Vector3(1, 0, 0),
+          spin: 0, life: 0, maxLife: 1, gravity: 9.8,
+        });
+      }
+      this._debrisIdx = 0;
+    }
+    const power = opts.power ?? 1;
+    const size = opts.size ?? 0.09;
+    const life = opts.life ?? 1.1;
+    const gravity = opts.gravity ?? 9.8;
+    for (let n = 0; n < count; n++) {
+      const d = this._debris[this._debrisIdx];
+      this._debrisIdx = (this._debrisIdx + 1) % this._debris.length;
+      d.mesh.material = opts.brass ? this._debrisMats[3] : this._debrisMats[(Math.random() * 3) | 0];
+      const s = size * (0.6 + Math.random() * 0.9);
+      d.baseScale = s;
+      d.mesh.scale.setScalar(s);
+      d.mesh.position.copy(pos);
+      d.mesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+      d.mesh.visible = true;
+      d.vel.set(Math.random() - 0.5, Math.random() * 0.8 + 0.4, Math.random() - 0.5)
+        .multiplyScalar(3.4 * power);
+      if (dir) d.vel.addScaledVector(dir, 2.2 * power * (0.5 + Math.random()));
+      d.vel.y += (2 + Math.random() * 3) * power;
+      d.axis.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
+      d.spin = 4 + Math.random() * 10;
+      d.life = d.maxLife = life * (0.7 + Math.random() * 0.7);
+      d.gravity = gravity;
+      d.active = true;
+    }
+  }
+
+  _updateDebris(dt) {
+    if (!this._debris) return;
+    for (const d of this._debris) {
+      if (!d.active) continue;
+      d.life -= dt;
+      if (d.life <= 0) { d.active = false; d.mesh.visible = false; continue; }
+      d.vel.y -= d.gravity * dt;
+      const p = d.mesh.position;
+      p.addScaledVector(d.vel, dt);
+      const r = d.baseScale * 0.7;
+      if (p.y < r) {
+        p.y = r;
+        d.vel.y *= -0.38;
+        if (Math.abs(d.vel.y) < 0.4) d.vel.y = 0;
+        d.vel.x *= 0.65; d.vel.z *= 0.65;
+        d.spin *= 0.55;
+      }
+      d.mesh.rotateOnWorldAxis(d.axis, d.spin * dt);
+      const fadeT = d.maxLife * 0.25;
+      if (d.life < fadeT) d.mesh.scale.setScalar(Math.max(0.001, d.baseScale * (d.life / fadeT)));
+    }
+  }
+
+  spawnExplosion(pos) {
+    this.spawnSparks(pos, new THREE.Vector3(0, 1, 0), 42);
+    this.spawnDust(pos, 24, [0.32, 0.24, 0.17]);
+    this.spawnSmoke(pos.x, pos.y + 0.5, pos.z);
+    this.spawnSmoke(pos.x + (Math.random() - 0.5) * 1.4, pos.y + 0.9, pos.z + (Math.random() - 0.5) * 1.4);
+    const pool = this.pools.additive;
+    for (let i = 0; i < 30; i++) {
+      const a = Math.random() * Math.PI * 2, sp = 1 + Math.random() * 4;
+      this._emit(pool, pos.x, pos.y + 0.3, pos.z,
+        Math.cos(a) * sp, 2 + Math.random() * 4.5, Math.sin(a) * sp,
+        1.0, 0.55 + Math.random() * 0.25, 0.12,
+        0.5 + Math.random() * 0.7, 0.35 + Math.random() * 0.4, -3, 1);
+    }
+    this.spawnDebris(pos, null, 26, { power: 2.1, size: 0.13, life: 1.7 });
+  }
+
+  spawnCasing(pos, ejectDir) {
+    this.spawnDebris(pos, ejectDir, 1, { power: 0.5, size: 0.032, life: 1.4, brass: true });
+  }
+
   update(dt) {
     this.updateParticles(dt);
     this.updateTracers(dt);
     this.updateMuzzle(dt);
+    this._updateDebris(dt);
   }
 
   clear() {
@@ -426,5 +519,6 @@ export class Effects {
     }
     for (const t of this.tracers) t.mesh.visible = false;
     for (const d of this.decals) d.visible = false;
+    if (this._debris) for (const d of this._debris) { d.active = false; d.mesh.visible = false; }
   }
 }

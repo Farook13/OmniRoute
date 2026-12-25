@@ -23,6 +23,13 @@ export class Player {
     this.lastDamageTime = -99;
 
     this.grounded = true;
+    // settings-driven feel (set by ui/Settings.js)
+    this.sensMul = 1;
+    this.invertY = false;
+    this.gravityMul = 1;
+    this._coyoteT = 0;
+    this._jumpBufferT = 0;
+    this._lastGroundT = -9;
     this.crouch = false;
     this.sprinting = false;
     this.ads = false;
@@ -75,6 +82,9 @@ export class Player {
     this.touchMove.y = 0;
     this.touchSprint = false;
     this.keys.clear();
+    this._jumpBufferT = 0;
+    this._coyoteT = 0;
+    this._lastGroundT = -9;
   }
 
   get eyePos() {
@@ -110,10 +120,10 @@ export class Player {
       const locked = !!document.pointerLockElement;
       if (!this.inputEnabled) return;
       if (!locked && !this.freeLook) return;
-      const sens = 0.0021;
+      const sens = 0.0021 * (this.sensMul || 1);
       const adsMul = this.ads ? 0.62 : 1;
       this.yaw -= e.movementX * sens * adsMul;
-      this.pitch -= e.movementY * sens * adsMul;
+      this.pitch -= e.movementY * sens * adsMul * (this.invertY ? -1 : 1);
       this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch));
     };
     this._onMouseDown = (e) => {
@@ -141,10 +151,9 @@ export class Player {
   }
 
   tryJump() {
-    if (this.grounded && this.alive) {
-      this.vel.y = PLAYER.jumpVelocity;
-      this.grounded = false;
-    }
+    // buffered jump — executed in update() when grounded (or in the
+    // coyote window just after leaving the ground)
+    if (this.alive) this._jumpBufferT = 0.15;
   }
 
   dispose() {
@@ -191,6 +200,8 @@ export class Player {
     }
 
     const now = performance.now() / 1000;
+    this._jumpBufferT = Math.max(0, (this._jumpBufferT || 0) - Math.min(dt, 0.05));
+    if (this.grounded) this._lastGroundT = now;
 
     // ---------- wish direction ----------
     // must match the camera's local -Z forward: (-sin yaw, 0, -cos yaw)
@@ -233,29 +244,43 @@ export class Player {
     this.vel.x += (targetVX - this.vel.x) * Math.min(1, accel * dt);
     this.vel.z += (targetVZ - this.vel.z) * Math.min(1, accel * dt);
 
-    // ---------- gravity / jump ----------
-    this.vel.y -= PLAYER.gravity * dt;
-
-    // integrate
-    this.pos.x += this.vel.x * dt;
-    this.pos.y += this.vel.y * dt;
-    this.pos.z += this.vel.z * dt;
-
-    // ground
-    if (this.pos.y <= 0) {
-      if (!this.grounded && this.vel.y < -6) {
-        this.landImpact = Math.min(1, -this.vel.y / 16);
-        if (this.audio) this.audio.jumpLand();
-        this.trauma = Math.min(1, this.trauma + this.landImpact * 0.35);
-      }
-      this.pos.y = 0;
-      this.vel.y = 0;
-      this.grounded = true;
+    // ---------- jump (buffered + coyote) ----------
+    const coyote = now - (this._lastGroundT ?? -9) < 0.12;
+    if (this._jumpBufferT > 0 && (this.grounded || coyote)) {
+      this.vel.y = PLAYER.jumpVelocity;
+      this.grounded = false;
+      this._jumpBufferT = 0;
+      this._lastGroundT = -9;
     }
 
-    // collisions with world
+    // ---------- gravity ----------
+    this.vel.y -= PLAYER.gravity * (this.gravityMul || 1) * dt;
+
+    // integrate in <=8ms substeps so sprinting into walls/props can
+    // never tunnel, with collision resolution after every substep
+    const steps = Math.max(1, Math.ceil(dt / 0.008));
+    const sdt = dt / steps;
     const radius = WORLD.playerRadius + (this.crouch ? 0.04 : 0);
-    this.world.resolveCircle(this.pos, radius, this.crouch ? 1.2 : WORLD.playerHeight);
+    for (let sLine = 0; sLine < steps; sLine++) {
+      this.pos.x += this.vel.x * sdt;
+      this.pos.y += this.vel.y * sdt;
+      this.pos.z += this.vel.z * sdt;
+
+      // ground
+      if (this.pos.y <= 0) {
+        if (!this.grounded && this.vel.y < -6) {
+          this.landImpact = Math.min(1, -this.vel.y / 16);
+          if (this.audio) this.audio.jumpLand();
+          this.trauma = Math.min(1, this.trauma + this.landImpact * 0.35);
+        }
+        this.pos.y = 0;
+        this.vel.y = 0;
+        this.grounded = true;
+      }
+
+      // collisions with world
+      this.world.resolveCircle(this.pos, radius, this.crouch ? 1.2 : WORLD.playerHeight);
+    }
 
     // ---------- footsteps ----------
     const planarSpeed = Math.hypot(this.vel.x, this.vel.z);

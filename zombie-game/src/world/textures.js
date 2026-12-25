@@ -14,7 +14,7 @@ function toTexture(canvas, repeat = 1, srgb = true) {
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeat, repeat);
   if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 16;
   return tex;
 }
 
@@ -461,7 +461,7 @@ export function normalFromTexture(tex, strength = 1) {
   const n = new THREE.CanvasTexture(out);
   n.wrapS = n.wrapT = THREE.RepeatWrapping;
   n.repeat.copy(tex.repeat);
-  n.anisotropy = 4;
+  n.anisotropy = 16;
   return n;   // colorSpace stays linear — correct for normal data
 }
 

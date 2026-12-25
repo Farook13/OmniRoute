@@ -219,6 +219,8 @@ export class Zombie {
     this.stateT = 0;
     this.pos = pos.clone();
     this.vel = V(0, 0, 0);
+    this.knockX = 0; this.knockZ = 0; this.knockY = 0;   // physics impulse (shots/explosions)
+    this._airY = 0;
     this.yaw = Math.random() * Math.PI * 2;
     this.phase = Math.random() * Math.PI * 2;   // walk cycle offset
     this.targetYaw = this.yaw;
@@ -252,6 +254,14 @@ export class Zombie {
 
     this.hp -= dmg;
     this.hitFlash = 0.12;
+    // physics knockback: impulse along the shot direction, scaled by
+    // damage (headshots launch harder) — decayed in update()
+    if (dir) {
+      const power = Math.min(7.5, dmg / 22 + (headshot ? 2.4 : 0));
+      this.knockX = (this.knockX || 0) + dir.x * power;
+      this.knockZ = (this.knockZ || 0) + dir.z * power;
+      if (headshot && dmg > 40) this.knockY = Math.min(3.4, dmg * 0.02);
+    }
     if (fx) fx.spawnBlood(
       this.pos.clone().add(V(0, part === 'head' ? 1.62 * this.def.scale : 1.2 * this.def.scale, 0)),
       dir, headshot ? 26 : 14
@@ -411,14 +421,30 @@ export class Zombie {
       const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
       this.pos.x += fx * moveSpeed * dt;
       this.pos.z += fz * moveSpeed * dt;
-      world.resolveCircle(this.pos, 0.42 * def.scale, 1.6);
       this._phaseSpeed = moveSpeed;
       this.phase += dt * moveSpeed * 2.6;
     } else {
       this._phaseSpeed = 0;
     }
 
-    this.group.position.set(this.pos.x, this.state === 'stagger' ? 0 : 0, this.pos.z);
+    // ---------- knockback physics (impulse decay + air time) ----------
+    if (this.knockX || this.knockZ) {
+      this.pos.x += this.knockX * dt;
+      this.pos.z += this.knockZ * dt;
+      const decay = Math.exp(-6 * dt);
+      this.knockX *= decay; this.knockZ *= decay;
+      if (Math.abs(this.knockX) < 0.02) this.knockX = 0;
+      if (Math.abs(this.knockZ) < 0.02) this.knockZ = 0;
+    }
+    if (this.knockY || this._airY > 0) {
+      this._airY += this.knockY * dt;
+      this.knockY -= 12 * dt;
+      if (this._airY <= 0) { this._airY = 0; this.knockY = 0; }
+    }
+    world.resolveCircle(this.pos, 0.42 * def.scale, 1.6);
+
+    this.group.position.set(this.pos.x, this._airY || 0, this.pos.z);
+    this.group.rotation.x = this._airY ? -this._airY * 0.18 : 0;
     this.group.rotation.y = this.yaw;
 
     // ---------- animation ----------

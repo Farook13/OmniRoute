@@ -157,7 +157,7 @@ export class World {
     const moonLight = new THREE.DirectionalLight(0xa9c2ea, 1.35);
     moonLight.position.set(-70, 90, -60);
     moonLight.castShadow = false;   // enabled by main.js when the GPU allows
-    moonLight.shadow.mapSize.set(2048, 2048);
+    moonLight.shadow.mapSize.set(4096, 4096);
     Object.assign(moonLight.shadow.camera, { left: -72, right: 72, top: 72, bottom: -72, near: 10, far: 340 });
     moonLight.shadow.bias = -0.0004;
     moonLight.shadow.normalBias = 0.03;
@@ -392,7 +392,8 @@ export class World {
     const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.0, 12), metalMat);
     barrel.position.set(x, 0.5, z);
     this.scene.add(barrel);
-    this.addCollider(x - 0.42, 0, z - 0.42, x + 0.42, 1.0, z + 0.42, 'crate');
+    this.addCollider(x - 0.42, 0, z - 0.42, x + 0.42, 1.0, z + 0.42, 'explosive');
+    this._ensureExp().barrels.push({ x, z, dead: false });
 
     // fire glow
     const light = new THREE.PointLight(0xff7a2a, 9, 16, 1.9);
@@ -1518,8 +1519,98 @@ export class World {
     this._barrier(70, -44, 0);
   }
 
+
+  // ---------- explosive barrels: chain reactions, flash, scorch ----------
+  _ensureExp() {
+    if (!this._exp) this._exp = { barrels: [], pending: [], flashes: [], scorches: [] };
+    return this._exp;
+  }
+
+  explodeAt(x, y, z, force = false) {
+    const E = this._ensureExp();
+    // the barrel at the blast point (if any) is spent; re-shooting a
+    // spent barrel is a no-op unless this is a chain-reaction call
+    let spent = false;
+    for (const b of E.barrels) {
+      if (Math.hypot(b.x - x, b.z - z) < 1.3) {
+        if (b.dead) spent = true;
+        b.dead = true;
+      }
+    }
+    if (spent && !force) return null;
+    // flash light + expanding glow sprite
+    const light = new THREE.PointLight(0xffa040, 60, 26, 1.8);
+    light.position.set(x, y + 0.7, z);
+    this.scene.add(light);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowSprite('rgba(255,190,110,1)', 'rgba(255,90,20,0)'),
+      color: 0xffb060, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending,
+    }));
+    glow.scale.set(2.5, 2.5, 1);
+    glow.position.set(x, y + 0.7, z);
+    this.scene.add(glow);
+    E.flashes.push({ light, glow, t: 0 });
+    // scorch mark (fades over ~45s)
+    const scorch = new THREE.Mesh(
+      new THREE.CircleGeometry(2.6, 20),
+      new THREE.MeshBasicMaterial({ color: 0x050505, transparent: true, opacity: 0.55, depthWrite: false })
+    );
+    scorch.rotation.x = -Math.PI / 2;
+    scorch.rotation.z = this.rng() * Math.PI;
+    scorch.position.set(x, 0.05, z);
+    scorch.renderOrder = 1;
+    scorch.userData.noCast = true;
+    this.scene.add(scorch);
+    E.scorches.push({ mesh: scorch, t: 0 });
+    if (E.scorches.length > 24) {
+      const old = E.scorches.shift();
+      this.scene.remove(old.mesh); old.mesh.material.dispose();
+    }
+    // chain reactions to nearby barrels
+    for (const b of E.barrels) {
+      if (!b.dead && Math.hypot(b.x - x, b.z - z) < 5) {
+        b.dead = true;
+        E.pending.push({ x: b.x, y: 1, z: b.z, t: 0.22 + this.rng() * 0.25 });
+      }
+    }
+    if (this.onExplode) this.onExplode(x, y, z);
+    return { radius: 6.5, damage: 130 };
+  }
+
+  _updateExplosions(dt) {
+    const E = this._exp;
+    if (!E) return;
+    for (let i = E.pending.length - 1; i >= 0; i--) {
+      const p = E.pending[i];
+      p.t -= dt;
+      if (p.t <= 0) { E.pending.splice(i, 1); this.explodeAt(p.x, p.y, p.z, true); }
+    }
+    for (let i = E.flashes.length - 1; i >= 0; i--) {
+      const f = E.flashes[i];
+      f.t += dt;
+      const k = f.t / 0.45;
+      if (k >= 1) {
+        this.scene.remove(f.light, f.glow);
+        if (f.glow.material) f.glow.material.dispose();
+        E.flashes.splice(i, 1);
+      } else {
+        f.light.intensity = 60 * (1 - k);
+        const sc = 2.5 + k * 8;
+        f.glow.scale.set(sc, sc, 1);
+        f.glow.material.opacity = 0.85 * (1 - k);
+      }
+    }
+    for (let i = E.scorches.length - 1; i >= 0; i--) {
+      const sc = E.scorches[i];
+      sc.t += dt;
+      sc.mesh.material.opacity = Math.max(0.3, 0.55 - sc.t * 0.006);
+      if (sc.t > 45) { this.scene.remove(sc.mesh); sc.mesh.material.dispose(); E.scorches.splice(i, 1); }
+    }
+  }
+
   // per-frame: flicker lights, animate embers
   update(dt, time) {
+    this._updateExplosions(dt);
     for (const l of this.lights) {
       if (l.light) {
         const n =

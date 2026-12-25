@@ -21,6 +21,7 @@ export class TouchControls {
     this.lookId = null;
     this.moveOx = 0; this.moveOy = 0;
     this.lookX = 0; this.lookY = 0;
+    this.sensMul = 1;   // set from Settings
 
     this.el = {
       joy: document.getElementById('t-joy'),
@@ -94,8 +95,8 @@ export class TouchControls {
           this.lookX = t.clientX;
           this.lookY = t.clientY;
           const p = this.player;
-          p.yaw -= dx * LOOK_SENS;
-          p.pitch -= dy * LOOK_SENS;
+          p.yaw -= dx * LOOK_SENS * (this.sensMul || 1);
+          p.pitch -= dy * LOOK_SENS * (this.sensMul || 1) * (p.invertY ? -1 : 1);
           p.pitch = Math.max(-1.5, Math.min(1.5, p.pitch));
         }
       }

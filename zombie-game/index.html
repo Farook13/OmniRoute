@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#05070a" />
+  <title>Zombie Shinu — Zombie Survival</title>
+  <link rel="icon" type="image/png" href="assets/favicon.png" />
+  <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./lib/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- ============ 3D VIEWPORT ============ -->
+  <canvas id="game-canvas"></canvas>
+  <div id="grain"></div>
+  <div id="vignette"></div>
+  <div id="damage-flash"></div>
+
+  <!-- ============ HUD ============ -->
+  <div id="hud" class="hidden">
+    <!-- crosshair -->
+    <div id="crosshair">
+      <span class="ch-dot"></span>
+      <span class="ch-line ch-top"></span>
+      <span class="ch-line ch-bottom"></span>
+      <span class="ch-line ch-left"></span>
+      <span class="ch-line ch-right"></span>
+    </div>
+    <div id="hitmarker"><span></span><span></span><span></span><span></span></div>
+
+    <!-- top center: wave banner -->
+    <div id="wave-banner" class="hidden">
+      <div class="wave-label">WAVE <span id="wave-number">1</span></div>
+      <div class="wave-sub" id="wave-sub">Survive.</div>
+    </div>
+
+    <!-- top left: score / combo -->
+    <div id="top-left">
+      <div class="stat-box">
+        <div class="stat-label">SCORE</div>
+        <div class="stat-value" id="score">0</div>
+      </div>
+      <div class="stat-box hidden" id="combo-box">
+        <div class="stat-label">COMBO</div>
+        <div class="stat-value" id="combo">x1</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">KILLS</div>
+        <div class="stat-value" id="kills">0</div>
+      </div>
+    </div>
+
+    <!-- top right: objectives -->
+    <div id="top-right">
+      <div class="objective" id="objective">Survive the night.</div>
+      <div class="zombie-count" id="zombie-count"></div>
+    </div>
+
+    <!-- kill feed -->
+    <div id="killfeed"></div>
+
+    <!-- bottom left: health + stamina -->
+    <div id="bottom-left">
+      <div id="health-row">
+        <div class="hb-icon">+</div>
+        <div id="health-bar"><div id="health-fill"></div></div>
+        <div id="health-num">100</div>
+      </div>
+      <div id="stamina-row"><div id="stamina-fill"></div></div>
+    </div>
+
+    <!-- bottom right: weapon + ammo -->
+    <div id="bottom-right">
+      <div id="weapon-name">M9 PISTOL</div>
+      <div id="ammo-row">
+        <span id="ammo-mag">12</span><span class="ammo-sep">/</span><span id="ammo-reserve">60</span>
+      </div>
+      <div id="weapon-slots"></div>
+    </div>
+
+    <!-- interaction prompts -->
+    <div id="prompt" class="hidden"></div>
+  </div>
+
+  <!-- ============ MAIN MENU ============ -->
+  <div id="menu" class="overlay">
+    <div class="menu-flicker"></div>
+    <div class="menu-inner">
+      <div class="title-block">
+        <img class="title-logo" src="assets/logo-web.jpg" alt="Zombie Shinu" />
+        <div class="title-pre">— THE DEAD WALK AT —</div>
+        <h1 class="title">Zombie Shinu</h1>
+        <div class="title-tag">A realistic zombie survival experience</div>
+      </div>
+
+      <div class="menu-buttons">
+        <button id="btn-play" class="btn btn-primary">▶ &nbsp;DEPLOY</button>
+        <button id="btn-how" class="btn">☰ &nbsp;CONTROLS</button>
+      </div>
+
+      <div class="difficulty-row" id="difficulty-row">
+        <div class="diff-label">DIFFICULTY</div>
+        <div class="diff-buttons">
+          <button class="btn-diff" data-diff="easy">ROOKIE</button>
+          <button class="btn-diff selected" data-diff="normal">SURVIVOR</button>
+          <button class="btn-diff" data-diff="hard">NIGHTMARE</button>
+        </div>
+      </div>
+
+      <div class="menu-footer">
+        <div class="hint"><b>WASD</b> move &nbsp;·&nbsp; <b>MOUSE</b> aim &nbsp;·&nbsp; <b>LMB</b> fire &nbsp;·&nbsp; <b>R</b> reload &nbsp;·&nbsp; <b>1-4</b> weapons &nbsp;·&nbsp; <b>SHIFT</b> sprint &nbsp;·&nbsp; <b>ESC</b> pause</div>
+        <div class="hint touch-hint">LEFT THUMB: move &nbsp;·&nbsp; RIGHT THUMB: aim &nbsp;·&nbsp; buttons: fire / jump / reload / ADS</div>
+        <div class="hint dim">Headshots are lethal. Watch your stamina. They hunt in packs.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ CONTROLS OVERLAY ============ -->
+  <div id="controls" class="overlay hidden">
+    <div class="panel">
+      <h2>CONTROLS</h2>
+      <div class="ctrl-grid">
+        <div><kbd>W A S D</kbd><span>Move</span></div>
+        <div><kbd>MOUSE</kbd><span>Aim</span></div>
+        <div><kbd>LMB</kbd><span>Fire</span></div>
+        <div><kbd>RMB</kbd><span>Focus aim (ADS)</span></div>
+        <div><kbd>R</kbd><span>Reload</span></div>
+        <div><kbd>1 2 3 4</kbd><span>Switch weapon</span></div>
+        <div><kbd>WHEEL</kbd><span>Cycle weapon</span></div>
+        <div><kbd>SHIFT</kbd><span>Sprint</span></div>
+        <div><kbd>CTRL / C</kbd><span>Crouch</span></div>
+        <div><kbd>SPACE</kbd><span>Jump</span></div>
+        <div><kbd>F</kbd><span>Melee / interact</span></div>
+        <div><kbd>ESC</kbd><span>Pause</span></div>
+      </div>
+      <button id="btn-controls-close" class="btn">CLOSE</button>
+    </div>
+  </div>
+
+  <!-- ============ PAUSE ============ -->
+  <div id="pause" class="overlay hidden">
+    <div class="panel">
+      <h2>PAUSED</h2>
+      <div class="menu-buttons">
+        <button id="btn-resume" class="btn btn-primary">RESUME</button>
+        <button id="btn-restart" class="btn">RESTART</button>
+        <button id="btn-quit" class="btn">MAIN MENU</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ GAME OVER ============ -->
+  <div id="gameover" class="overlay hidden">
+    <div class="panel go-panel">
+      <div class="go-skull">☠</div>
+      <h2 class="go-title">YOU DIED</h2>
+      <div class="go-sub" id="go-cause"> overrun by the horde</div>
+      <div class="go-stats">
+        <div><span class="gs-label">SURVIVED</span><span class="gs-value" id="go-time">0:00</span></div>
+        <div><span class="gs-label">WAVE</span><span class="gs-value" id="go-wave">1</span></div>
+        <div><span class="gs-label">KILLS</span><span class="gs-value" id="go-kills">0</span></div>
+        <div><span class="gs-label">ACCURACY</span><span class="gs-value" id="go-acc">0%</span></div>
+        <div><span class="gs-label">HEADSHOTS</span><span class="gs-value" id="go-hs">0</span></div>
+        <div><span class="gs-label">SCORE</span><span class="gs-value" id="go-score">0</span></div>
+      </div>
+      <div class="menu-buttons">
+        <button id="btn-retry" class="btn btn-primary">DEPLOY AGAIN</button>
+        <button id="btn-go-menu" class="btn">MAIN MENU</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ TOUCH CONTROLS (mobile) ============ -->
+  <div id="touch-ui">
+    <!-- floating movement joystick -->
+    <div id="t-joy" class="hidden"><div id="t-joy-knob"></div></div>
+
+    <!-- action cluster (right thumb) -->
+    <button id="t-fire" class="t-btn t-fire" aria-label="Fire">●</button>
+    <button id="t-jump" class="t-btn" aria-label="Jump">▲</button>
+    <button id="t-ads" class="t-btn" aria-label="Aim">◎</button>
+    <button id="t-reload" class="t-btn" aria-label="Reload">R</button>
+    <button id="t-crouch" class="t-btn" aria-label="Crouch">▼</button>
+    <button id="t-melee" class="t-btn" aria-label="Melee">✚</button>
+
+    <!-- weapon picker -->
+    <div id="t-weapons">
+      <button class="t-wslot" data-slot="1">1</button>
+      <button class="t-wslot" data-slot="2">2</button>
+      <button class="t-wslot" data-slot="3">3</button>
+      <button class="t-wslot" data-slot="4">4</button>
+    </div>
+
+    <!-- pause -->
+    <button id="t-pause" class="t-btn" aria-label="Pause">II</button>
+  </div>
+
+  <!-- portrait orientation hint -->
+  <div id="rotate-hint">↻ &nbsp;ROTATE YOUR DEVICE FOR THE BEST EXPERIENCE</div>
+
+  <!-- boot -->
+  <div id="boot"><div class="boot-inner"><div class="boot-bar"><div id="boot-fill"></div></div><div id="boot-text">LOADING…</div></div></div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

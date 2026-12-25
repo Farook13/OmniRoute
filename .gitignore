@@ -308,3 +308,6 @@ docker-compose.yml.bak
 
 # Scoped tsc incremental state written by the typecheck gates (typecheck:core / open-sse / api)
 .tsbuildinfo-*
+
+# python venv for the APK build tools
+.apkenv/

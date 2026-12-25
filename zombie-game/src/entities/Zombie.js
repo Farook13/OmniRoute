@@ -1,0 +1,619 @@
+// ============================================================
+// NIGHTFALL — zombies: procedural models, animation, AI, manager
+// ============================================================
+import * as THREE from 'three';
+import { ZOMBIE, WAVES } from '../config.js';
+import { blobShadow } from '../world/textures.js';
+
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+// ---------- shared geometry / textures ----------
+const G = {
+  box: new THREE.BoxGeometry(1, 1, 1),
+  sphere: new THREE.SphereGeometry(0.5, 10, 8),
+  shadow: new THREE.PlaneGeometry(1.6, 1.6),
+};
+const shadowTex = blobShadow();
+
+const SKIN_TONES = [0x7d8f6a, 0x8a9a78, 0x6f7f66, 0x84907a, 0x77876d, 0x8d9376];
+const SHIRT_COLORS = [0x3a3f46, 0x4a3a34, 0x33413a, 0x45403a, 0x2f3540, 0x50423a, 0x3d3d33];
+const PANT_COLORS = [0x2a2d33, 0x33302b, 0x26302c, 0x302b33];
+const EYE_COLORS = [0xffd24a, 0xff8a3a, 0xff4a3a, 0xd8ff5a];
+
+let rngState = 42;
+function rnd() {
+  rngState = (rngState * 1664525 + 1013904223) >>> 0;
+  return rngState / 4294967296;
+}
+
+// ============================================================
+// Model factory
+// ============================================================
+function buildZombieModel(type) {
+  const def = ZOMBIE.types[type];
+  const s = def.scale;
+  const group = new THREE.Group();
+
+  const skin = SKIN_TONES[(rnd() * SKIN_TONES.length) | 0];
+  const shirt = SHIRT_COLORS[(rnd() * SHIRT_COLORS.length) | 0];
+  const pants = PANT_COLORS[(rnd() * PANT_COLORS.length) | 0];
+  const eye = EYE_COLORS[(rnd() * EYE_COLORS.length) | 0];
+
+  const matSkin = new THREE.MeshStandardMaterial({
+    color: skin, roughness: 0.92, metalness: 0,
+    emissive: new THREE.Color(skin).multiplyScalar(0.16),
+  });
+  const matShirt = new THREE.MeshStandardMaterial({
+    color: shirt, roughness: 1,
+    emissive: new THREE.Color(shirt).multiplyScalar(0.3),
+  });
+  const matPants = new THREE.MeshStandardMaterial({
+    color: pants, roughness: 1,
+    emissive: new THREE.Color(pants).multiplyScalar(0.3),
+  });
+  const matEye = new THREE.MeshStandardMaterial({
+    color: 0x111111, emissive: eye, emissiveIntensity: 5, roughness: 0.4,
+  });
+
+  const wide = type === 'brute' ? 1.35 : type === 'runner' ? 0.86 : 1;
+  const lean = type === 'runner' ? 0.34 : 0.16;
+
+  // torso
+  const torso = new THREE.Mesh(G.box, matShirt);
+  torso.scale.set(0.52 * wide, 0.62, 0.3 * wide);
+  torso.position.y = 1.18;
+  group.add(torso);
+
+  // hips
+  const hips = new THREE.Mesh(G.box, matPants);
+  hips.scale.set(0.44 * wide, 0.24, 0.28 * wide);
+  hips.position.y = 0.82;
+  group.add(hips);
+
+  // head (slightly forward-tilted, classic shamble)
+  const headPivot = new THREE.Group();
+  headPivot.position.y = 1.52;
+  const head = new THREE.Mesh(G.box, matSkin);
+  head.scale.set(0.3, 0.34, 0.3);
+  head.position.y = 0.16;
+  headPivot.add(head);
+  // jaw
+  const jaw = new THREE.Mesh(G.box, matSkin);
+  jaw.scale.set(0.24, 0.1, 0.26);
+  jaw.position.set(0, 0.02, 0.03);
+  headPivot.add(jaw);
+  // glowing eyes
+  for (const ex of [-0.075, 0.075]) {
+    const e = new THREE.Mesh(G.box, matEye);
+    e.scale.set(0.062, 0.045, 0.035);
+    e.position.set(ex, 0.2, 0.154);
+    headPivot.add(e);
+  }
+  // matted hair strip
+  if (rnd() < 0.6) {
+    const hair = new THREE.Mesh(G.box, new THREE.MeshStandardMaterial({ color: 0x17140f, roughness: 1 }));
+    hair.scale.set(0.31, 0.1, 0.31);
+    hair.position.y = 0.31;
+    headPivot.add(hair);
+  }
+  headPivot.rotation.x = lean * 0.5;
+  group.add(headPivot);
+
+  // arms — pivot at shoulder so we can swing/reach
+  const mkArm = (side) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(0.34 * wide * side, 1.4, 0);
+    const upper = new THREE.Mesh(G.box, matShirt);
+    upper.scale.set(0.15, 0.4, 0.15);
+    upper.position.y = -0.18;
+    pivot.add(upper);
+    const lowerPivot = new THREE.Group();
+    lowerPivot.position.y = -0.38;
+    const lower = new THREE.Mesh(G.box, matSkin);
+    lower.scale.set(0.13, 0.4, 0.13);
+    lower.position.y = -0.18;
+    lowerPivot.add(lower);
+    // hand
+    const hand = new THREE.Mesh(G.box, matSkin);
+    hand.scale.set(0.13, 0.12, 0.16);
+    hand.position.y = -0.4;
+    lowerPivot.add(hand);
+    pivot.add(lowerPivot);
+    // torn sleeve
+    if (rnd() < 0.5) {
+      const tear = new THREE.Mesh(G.box, matShirt);
+      tear.scale.set(0.16, 0.1, 0.16);
+      tear.position.y = -0.36;
+      tear.rotation.z = (rnd() - 0.5) * 0.6;
+      pivot.add(tear);
+    }
+    group.add(pivot);
+    return { pivot, lowerPivot };
+  };
+  const armL = mkArm(-1);
+  const armR = mkArm(1);
+
+  // legs — pivot at hip
+  const mkLeg = (side) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(0.14 * wide * side, 0.72, 0);
+    const thigh = new THREE.Mesh(G.box, matPants);
+    thigh.scale.set(0.18, 0.4, 0.19);
+    thigh.position.y = -0.19;
+    pivot.add(thigh);
+    const shinPivot = new THREE.Group();
+    shinPivot.position.y = -0.38;
+    const shin = new THREE.Mesh(G.box, matPants);
+    shin.scale.set(0.15, 0.36, 0.16);
+    shin.position.y = -0.17;
+    shinPivot.add(shin);
+    const foot = new THREE.Mesh(G.box, new THREE.MeshStandardMaterial({ color: 0x1b1b1d, roughness: 1 }));
+    foot.scale.set(0.16, 0.09, 0.28);
+    foot.position.set(0, -0.36, 0.05);
+    shinPivot.add(foot);
+    pivot.add(shinPivot);
+    group.add(pivot);
+    return { pivot, shinPivot };
+  };
+  const legL = mkLeg(-1);
+  const legR = mkLeg(1);
+
+  // chest wound (some zombies)
+  if (rnd() < 0.45) {
+    const wound = new THREE.Mesh(G.box, new THREE.MeshStandardMaterial({
+      color: 0x5a0c0c, roughness: 0.8,
+    }));
+    wound.scale.set(0.16 + rnd() * 0.12, 0.12 + rnd() * 0.1, 0.03);
+    wound.position.set((rnd() - 0.5) * 0.2, 1.18 + (rnd() - 0.5) * 0.3, 0.155 * wide);
+    group.add(wound);
+  }
+
+  // blob shadow
+  const shadow = new THREE.Mesh(G.shadow, new THREE.MeshBasicMaterial({
+    map: shadowTex, transparent: true, opacity: 0.75, depthWrite: false,
+  }));
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.03;
+  group.add(shadow);
+
+  return { group, torso, headPivot, armL, armR, legL, legR, matEye };
+}
+
+// invisible hitboxes for raycasting
+function buildHitboxes(group, type) {
+  const def = ZOMBIE.types[type];
+  const s = def.scale;
+  const parts = [];
+  const mk = (sx, sy, sz, x, y, z, part) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz));
+    m.visible = false;
+    m.position.set(x, y, z);
+    m.userData = { part };
+    group.add(m);
+    parts.push(m);
+    return m;
+  };
+  mk(0.36 * s, 0.4 * s, 0.38 * s, 0, 1.68 * s, 0.02, 'head');
+  mk(0.58 * s, 0.68 * s, 0.38 * s, 0, 1.16 * s, 0, 'body');
+  mk(0.5 * s, 0.3 * s, 0.34 * s, 0, 0.8 * s, 0, 'body');
+  mk(0.2 * s, 0.75 * s, 0.22 * s, -0.15 * s, 0.36 * s, 0, 'legs');
+  mk(0.2 * s, 0.75 * s, 0.22 * s, 0.15 * s, 0.36 * s, 0, 'legs');
+  return parts;
+}
+
+// ============================================================
+// Zombie entity
+// ============================================================
+let nextId = 1;
+
+export class Zombie {
+  constructor(type, pos) {
+    this.id = nextId++;
+    this.type = type;
+    this.def = ZOMBIE.types[type];
+    this.hp = this.def.hp;
+    this.maxHp = this.def.hp;
+    this.speed = this.def.speed;
+    this.alive = true;
+    this.state = 'spawn';       // spawn | idle | chase | windup | attack | stagger | dead
+    this.stateT = 0;
+    this.pos = pos.clone();
+    this.vel = V(0, 0, 0);
+    this.yaw = Math.random() * Math.PI * 2;
+    this.phase = Math.random() * Math.PI * 2;   // walk cycle offset
+    this.targetYaw = this.yaw;
+    this.attackCd = 0;
+    this.groanT = 2 + Math.random() * 6;
+    this.staggerT = 0;
+    this.deathT = 0;
+    this.corpseT = 0;
+    this.wanderT = 0;
+    this.wanderDir = Math.random() * Math.PI * 2;
+    this.aggro = false;
+    this.dmgMul = 1;             // wave damage multiplier
+    this.hitFlash = 0;
+
+    const built = buildZombieModel(type);
+    this.group = built.group;
+    this.parts = built;
+    this.group.position.copy(this.pos);
+    this.group.scale.setScalar(this.def.scale * (0.95 + Math.random() * 0.1));
+    this.hitboxes = buildHitboxes(this.group, type);
+
+    this._phaseSpeed = 0;
+  }
+
+  // amount: final damage already including weapon headshot multiplier & falloff
+  takeDamage(amount, part, dir, fx, audio) {
+    if (!this.alive) return { killed: false, headshot: false };
+    let dmg = amount;
+    const headshot = part === 'head';
+    if (part === 'legs') dmg = amount * 0.65;
+
+    this.hp -= dmg;
+    this.hitFlash = 0.12;
+    if (fx) fx.spawnBlood(
+      this.pos.clone().add(V(0, part === 'head' ? 1.62 * this.def.scale : 1.2 * this.def.scale, 0)),
+      dir, headshot ? 26 : 14
+    );
+
+    // stagger chance scales with damage
+    const staggerChance = headshot ? 1 : Math.min(0.75, dmg / 90);
+    if (this.alive && this.state !== 'dead' && Math.random() < staggerChance) {
+      this.state = 'stagger';
+      this.staggerT = headshot ? 0.45 : 0.3;
+      this.stateT = 0;
+      this.aggro = true;
+    }
+    this.aggro = true;
+
+    if (this.hp <= 0) {
+      this.kill(dir, audio);
+      return { killed: true, headshot };
+    }
+    return { killed: false, headshot };
+  }
+
+  kill(dir, audio) {
+    if (!this.alive) return;
+    this.alive = false;
+    this.state = 'dead';
+    this.deathT = 0;
+    this.corpseT = ZOMBIE.corpseTime;
+    this.deathDir = dir ? Math.atan2(dir.x, dir.z) : Math.random() * Math.PI * 2;
+    if (audio) audio.zombieDie(this.pos.clone().add(V(0, 1.4, 0)));
+    // disable hitboxes
+    for (const h of this.hitboxes) h.userData.zombie = null;
+  }
+
+  canSee(playerPos) {
+    const d = this.pos.distanceTo(playerPos);
+    if (d > this.def.aggroRange) return false;
+    return true;
+  }
+
+  update(dt, world, player, audio, fx, time) {
+    const def = this.def;
+    const pPos = player.pos;
+
+    // ---------- dead: fall, linger, sink ----------
+    if (this.state === 'dead') {
+      this.deathT += dt;
+      const k = Math.min(1, this.deathT / 0.55);
+      const ease = 1 - (1 - k) * (1 - k);
+      // topple backwards, aligned to death direction
+      this.group.rotation.set(0, this.deathDir, 0);
+      this.group.rotateX(-Math.PI / 2 * ease);
+      this.group.position.y = -0.15 * ease;
+      this.corpseT -= dt;
+      if (this.corpseT < 1.5) {
+        const sink = (1.5 - this.corpseT) / 1.5;
+        this.group.position.y = -0.15 - sink * 1.6;
+        if (this.corpseT <= 0) return false; // despawn
+      }
+      return true;
+    }
+
+    this.stateT += dt;
+    this.attackCd = Math.max(0, this.attackCd - dt);
+    if (this.hitFlash > 0) {
+      this.hitFlash -= dt;
+      const on = this.hitFlash > 0;
+      this.parts.torso.material.emissive.setHex(on ? 0x661010 : 0x000000);
+    }
+
+    // ---------- groans ----------
+    this.groanT -= dt;
+    if (this.groanT <= 0) {
+      this.groanT = 4 + Math.random() * 9;
+      if (audio && this.pos.distanceTo(pPos) < 55) {
+        audio.groan(this.pos.clone().add(V(0, 1.5, 0)), this.type === 'brute' ? 0.7 : 1);
+      }
+    }
+
+    const toPlayer = V(pPos.x - this.pos.x, 0, pPos.z - this.pos.z);
+    const distToPlayer = toPlayer.length();
+
+    // ---------- awareness ----------
+    if (!this.aggro && distToPlayer < def.aggroRange) {
+      if (world.hasLOS(
+        this.pos.clone().add(V(0, 1.5, 0)),
+        pPos.clone().add(V(0, 1.4, 0))
+      )) this.aggro = true;
+    }
+
+    // ---------- state machine ----------
+    let moveSpeed = 0;
+    let wantsMove = false;
+
+    if (this.state === 'spawn') {
+      if (this.stateT > 0.4) { this.state = 'idle'; this.stateT = 0; }
+    } else if (this.state === 'stagger') {
+      if (this.stateT > this.staggerT) { this.state = this.aggro ? 'chase' : 'idle'; this.stateT = 0; }
+    } else if (this.state === 'windup') {
+      // windup → strike
+      if (this.stateT >= def.attackWindup) {
+        this.state = 'attack';
+        this.stateT = 0;
+        if (audio) audio.zombieBite(this.pos.clone().add(V(0, 1.4, 0)));
+        if (distToPlayer < def.attackRange + 0.45 && player.alive) {
+          player.takeDamage(def.damage * this.dmgMul, this);
+        }
+      }
+    } else if (this.state === 'attack') {
+      if (this.stateT > 0.35) {
+        this.state = 'chase';
+        this.stateT = 0;
+        this.attackCd = def.attackCooldown;
+      }
+    } else if (this.state === 'chase' || this.state === 'idle') {
+      if (this.aggro) {
+        this.state = 'chase';
+        // attack decision
+        if (distToPlayer <= def.attackRange && this.attackCd <= 0) {
+          this.state = 'windup';
+          this.stateT = 0;
+        } else if (distToPlayer > 0.4) {
+          wantsMove = true;
+          moveSpeed = this.speed;
+          this.targetYaw = Math.atan2(toPlayer.x, toPlayer.z);
+        }
+      } else {
+        // wander
+        this.wanderT -= dt;
+        if (this.wanderT <= 0) {
+          this.wanderT = 2 + Math.random() * 4;
+          this.wanderDir = Math.random() * Math.PI * 2;
+        }
+        wantsMove = Math.random() < 0.8;
+        moveSpeed = this.speed * 0.35;
+        this.targetYaw = this.wanderDir;
+        if (wantsMove && Math.random() < 0.01) this.wanderT = 0;
+      }
+    }
+
+    // separation from other zombies (handled by manager passing neighbors)
+    if (this.sepX !== undefined) {
+      this.pos.x += this.sepX * dt;
+      this.pos.z += this.sepZ * dt;
+      this.sepX = this.sepZ = undefined;
+    }
+
+    // ---------- yaw turning ----------
+    let dy = this.targetYaw - this.yaw;
+    while (dy > Math.PI) dy -= Math.PI * 2;
+    while (dy < -Math.PI) dy += Math.PI * 2;
+    const maxTurn = def.turnRate * dt;
+    this.yaw += Math.max(-maxTurn, Math.min(maxTurn, dy));
+
+    // ---------- movement ----------
+    if (wantsMove && moveSpeed > 0) {
+      const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+      this.pos.x += fx * moveSpeed * dt;
+      this.pos.z += fz * moveSpeed * dt;
+      world.resolveCircle(this.pos, 0.42 * def.scale, 1.6);
+      this._phaseSpeed = moveSpeed;
+      this.phase += dt * moveSpeed * 2.6;
+    } else {
+      this._phaseSpeed = 0;
+    }
+
+    this.group.position.set(this.pos.x, this.state === 'stagger' ? 0 : 0, this.pos.z);
+    this.group.rotation.y = this.yaw;
+
+    // ---------- animation ----------
+    this._animate(dt, time, wantsMove && moveSpeed > 0, distToPlayer);
+    return true;
+  }
+
+  _animate(dt, time, moving, distToPlayer) {
+    const { armL, armR, legL, legR, headPivot, torso } = this.parts;
+    const speed = this._phaseSpeed;
+    const ph = this.phase;
+
+    // legs
+    if (moving) {
+      const swing = Math.sin(ph) * 0.65;
+      legL.pivot.rotation.x = swing;
+      legR.pivot.rotation.x = -swing;
+      legL.shinPivot.rotation.x = Math.max(0, -Math.sin(ph)) * 0.9;
+      legR.shinPivot.rotation.x = Math.max(0, Math.sin(ph)) * 0.9;
+    } else {
+      legL.pivot.rotation.x *= 0.9;
+      legR.pivot.rotation.x *= 0.9;
+      legL.shinPivot.rotation.x *= 0.9;
+      legR.shinPivot.rotation.x *= 0.9;
+    }
+
+    // torso bob + lean
+    const bob = moving ? Math.abs(Math.sin(ph)) * 0.05 : Math.sin(time * 1.6 + this.id) * 0.015;
+    torso.position.y = 1.18 + bob;
+    const lean = this.type === 'runner' ? 0.42 : 0.15;
+    torso.rotation.x = lean + (moving ? Math.sin(ph) * 0.05 : 0);
+    torso.rotation.z = moving ? Math.cos(ph * 0.5) * 0.06 : Math.sin(time * 1.1 + this.id) * 0.03;
+
+    // head look toward player when close
+    headPivot.rotation.y = 0;
+    headPivot.rotation.x = lean * 0.5 + Math.sin(time * 2 + this.id) * 0.04;
+
+    // arms
+    const st = this.state;
+    if (st === 'windup') {
+      // arms draw back
+      const k = Math.min(1, this.stateT / this.def.attackWindup);
+      armL.pivot.rotation.x = -0.6 - k * 1.5;
+      armR.pivot.rotation.x = -0.5 - k * 1.4;
+      armL.pivot.rotation.z = 0.35;
+      armR.pivot.rotation.z = -0.35;
+      armL.lowerPivot.rotation.x = -0.5;
+      armR.lowerPivot.rotation.x = -0.4;
+    } else if (st === 'attack') {
+      // violent swipe forward
+      const k = Math.min(1, this.stateT / 0.14);
+      armL.pivot.rotation.x = -2.1 + k * 3.4;
+      armR.pivot.rotation.x = -1.9 + k * 3.2;
+      armL.pivot.rotation.z = 0.2;
+      armR.pivot.rotation.z = -0.2;
+      armL.lowerPivot.rotation.x = -0.2;
+      armR.lowerPivot.rotation.x = -0.2;
+    } else if (st === 'stagger') {
+      const k = this.stateT / Math.max(0.01, this.staggerT);
+      armL.pivot.rotation.x = 0.9 - k * 0.4;
+      armR.pivot.rotation.x = 0.7 - k * 0.3;
+      armL.pivot.rotation.z = 0.7;
+      armR.pivot.rotation.z = -0.7;
+      armL.lowerPivot.rotation.x = -1.2;
+      armR.lowerPivot.rotation.x = -1.1;
+      torso.rotation.x = -0.25;
+      headPivot.rotation.x = -0.3;
+    } else if (this.aggro && distToPlayer < 22) {
+      // reaching grab pose toward player
+      const t = time * 3 + this.id;
+      armL.pivot.rotation.x = -1.5 + Math.sin(t) * 0.18;
+      armR.pivot.rotation.x = -1.45 + Math.cos(t * 1.1) * 0.18;
+      armL.pivot.rotation.z = 0.28;
+      armR.pivot.rotation.z = -0.28;
+      armL.lowerPivot.rotation.x = -0.35 + Math.sin(t * 1.3) * 0.2;
+      armR.lowerPivot.rotation.x = -0.3 + Math.cos(t * 0.9) * 0.2;
+    } else if (moving) {
+      // shamble: loose counter-swing
+      const swing = Math.sin(ph) * 0.5;
+      armL.pivot.rotation.x = swing * 0.7 - 0.15;
+      armR.pivot.rotation.x = -swing * 0.7 - 0.15;
+      armL.pivot.rotation.z = 0.18 + Math.sin(ph * 0.5) * 0.08;
+      armR.pivot.rotation.z = -0.18 - Math.cos(ph * 0.5) * 0.08;
+      armL.lowerPivot.rotation.x = -0.4;
+      armR.lowerPivot.rotation.x = -0.35;
+    } else {
+      // idle sway
+      const t = time * 1.4 + this.id;
+      armL.pivot.rotation.x = -0.25 + Math.sin(t) * 0.08;
+      armR.pivot.rotation.x = -0.22 + Math.cos(t * 1.1) * 0.08;
+      armL.pivot.rotation.z = 0.2;
+      armR.pivot.rotation.z = -0.2;
+      armL.lowerPivot.rotation.x = -0.5;
+      armR.lowerPivot.rotation.x = -0.45;
+    }
+  }
+}
+
+// ============================================================
+// Manager
+// ============================================================
+export class ZombieManager {
+  constructor(scene, world, audio, fx) {
+    this.scene = scene;
+    this.world = world;
+    this.audio = audio;
+    this.fx = fx;
+    this.zombies = [];
+    this.hitboxes = [];
+  }
+
+  spawn(type, pos, wave) {
+    if (this.zombies.length >= ZOMBIE.maxActive) return null;
+    const z = new Zombie(type, pos);
+    const hpScale = WAVES.hpScale(wave);
+    const dmgScale = WAVES.dmgScale(wave);
+    z.hp = z.maxHp = Math.round(z.maxHp * hpScale);
+    z.speed *= 1 + Math.min(0.35, wave * 0.015);
+    z.dmgMul = dmgScale;
+    this.scene.add(z.group);
+    this.zombies.push(z);
+    for (const h of z.hitboxes) { h.userData.zombie = z; this.hitboxes.push(h); }
+    if (this.audio) this.audio.groan(pos.clone().add(V(0, 1.5, 0)), type === 'brute' ? 0.7 : 1);
+    return z;
+  }
+
+  // gunshot noise aggro
+  noiseEvent(pos, radius) {
+    for (const z of this.zombies) {
+      if (!z.alive) continue;
+      if (z.pos.distanceTo(pos) < radius) z.aggro = true;
+    }
+  }
+
+  update(dt, player, time) {
+    const zs = this.zombies;
+    // separation pass
+    for (let i = 0; i < zs.length; i++) {
+      const a = zs[i];
+      if (!a.alive) continue;
+      for (let j = i + 1; j < zs.length; j++) {
+        const b = zs[j];
+        if (!b.alive) continue;
+        const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
+        const minD = ZOMBIE.separation * (a.def.scale + b.def.scale) * 0.6;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < minD * minD && d2 > 1e-6) {
+          const d = Math.sqrt(d2);
+          const push = (minD - d) * 0.5;
+          const nx = dx / d, nz = dz / d;
+          a.sepX = (a.sepX || 0) - nx * push;
+          a.sepZ = (a.sepZ || 0) - nz * push;
+          b.sepX = (b.sepX || 0) + nx * push;
+          b.sepZ = (b.sepZ || 0) + nz * push;
+        }
+      }
+    }
+
+    for (let i = zs.length - 1; i >= 0; i--) {
+      const z = zs[i];
+      const keep = z.update(dt, this.world, player, this.audio, this.fx, time);
+      if (!keep) {
+        this.scene.remove(z.group);
+        // purge its hitboxes
+        for (let k = this.hitboxes.length - 1; k >= 0; k--) {
+          if (this.hitboxes[k].userData.zombie === z) this.hitboxes.splice(k, 1);
+        }
+        zs.splice(i, 1);
+      }
+    }
+  }
+
+  aliveCount() {
+    let n = 0;
+    for (const z of this.zombies) if (z.alive) n++;
+    return n;
+  }
+
+  clear() {
+    for (const z of this.zombies) this.scene.remove(z.group);
+    this.zombies.length = 0;
+    this.hitboxes.length = 0;
+  }
+
+  // nearest zombie in front of a ray (for melee)
+  raycastMelee(origin, dir, range) {
+    let best = null, bestT = range;
+    for (const z of this.zombies) {
+      if (!z.alive) continue;
+      const to = V(z.pos.x - origin.x, 0, z.pos.z - origin.z);
+      const proj = to.dot(V(dir.x, 0, dir.z));
+      if (proj < 0 || proj > bestT) continue;
+      const perp = Math.sqrt(Math.max(0, to.lengthSq() - proj * proj));
+      if (perp < 0.7 * z.def.scale) { best = z; bestT = proj; }
+    }
+    return best;
+  }
+}

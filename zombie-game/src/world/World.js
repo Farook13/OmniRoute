@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { WORLD } from '../config.js';
 import {
   groundTexture, roadTexture, wallTexture, brickTexture, metalTexture,
-  facadeTexture, glowSprite, skyTexture,
+  facadeTexture, glowSprite, skyTexture, roadRoughnessTexture, signTexture,
 } from './textures.js';
 
 function mulberry32(seed) {
@@ -94,13 +94,14 @@ export class World {
 
     // ---------- fog & background ----------
     s.background = new THREE.Color(0x070b12);
-    s.fog = new THREE.FogExp2(0x0a1018, WORLD.fogDensity);
+    s.fog = new THREE.FogExp2(0x0d1524, WORLD.fogDensity);
 
     // ---------- sky dome ----------
     const sky = new THREE.Mesh(
       new THREE.SphereGeometry(380, 24, 16),
       new THREE.MeshBasicMaterial({ map: skyTexture(), side: THREE.BackSide, fog: false, depthWrite: false })
     );
+    sky.userData.noCast = sky.userData.noReceive = true;
     s.add(sky);
 
     // stars
@@ -130,25 +131,46 @@ export class World {
     moon.scale.set(36, 36, 1);
     moon.position.set(-160, 130, -230);
     s.add(moon);
+    // broad atmospheric halo around the moon
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowSprite('rgba(190,212,255,1)', 'rgba(140,172,255,0)'),
+      color: 0x9db8ff, transparent: true, opacity: 0.32,
+      fog: false, depthWrite: false, blending: THREE.AdditiveBlending,
+    }));
+    halo.scale.set(130, 130, 1);
+    halo.position.copy(moon.position);
+    halo.userData.noCast = halo.userData.noReceive = true;
+    s.add(halo);
 
     // ---------- lights ----------
-    const hemi = new THREE.HemisphereLight(0x2c3f5e, 0x0b0d0c, 0.7);
+    // cool moonlit base — dimmed so the warm practicals read as the hero light
+    const hemi = new THREE.HemisphereLight(0x35507e, 0x0d1014, 0.75);
     s.add(hemi);
 
-    const moonLight = new THREE.DirectionalLight(0x9db4d8, 0.78);
+    const moonLight = new THREE.DirectionalLight(0xa9c2ea, 1.35);
     moonLight.position.set(-70, 90, -60);
+    moonLight.castShadow = false;   // enabled by main.js when the GPU allows
+    moonLight.shadow.mapSize.set(2048, 2048);
+    Object.assign(moonLight.shadow.camera, { left: -95, right: 95, top: 95, bottom: -95, near: 10, far: 280 });
+    moonLight.shadow.bias = -0.0004;
+    moonLight.shadow.normalBias = 0.03;
     s.add(moonLight);
+    this.moonLight = moonLight;
 
     // very low ambient fill so nothing is pure black
-    s.add(new THREE.AmbientLight(0x141c26, 0.85));
+    s.add(new THREE.AmbientLight(0x18233a, 0.8));
 
     // ---------- ground ----------
     const groundTex = groundTexture(7);
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(WORLD.size, WORLD.size, 1, 1),
-      new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1, metalness: 0, color: 0x9aa08e })
+      new THREE.MeshStandardMaterial({
+        map: groundTex, roughness: 1, metalness: 0, color: 0x9aa08e,
+        envMapIntensity: 0.35,
+      })
     );
     ground.rotation.x = -Math.PI / 2;
+    ground.userData.noCast = true;
     s.add(ground);
 
     // ---------- roads ----------
@@ -159,6 +181,8 @@ export class World {
 
     // ---------- outskirts props ----------
     this._buildOutskirts();
+    this._waterTower(58, -66);
+    this._signpost(6.5, 11.5, -0.6);
 
     // ---------- safe-zone campfire (spawn area) ----------
     this._buildCampfire(0, 0);
@@ -173,13 +197,18 @@ export class World {
 
   _buildRoads() {
     const tex = roadTexture(21);
-    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95, metalness: 0, color: 0x8a8f94 });
+    const wet = roadRoughnessTexture(21);   // dark patches = puddles (shiny)
+    const mat = new THREE.MeshStandardMaterial({
+      map: tex, roughnessMap: wet, roughness: 1.0, metalness: 0.06,
+      color: 0x8a8f94, envMapIntensity: 1.1,
+    });
     // main cross roads
     const mk = (w, h, x, z, rot = 0) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
       m.rotation.x = -Math.PI / 2;
       m.rotation.z = rot;
       m.position.set(x, 0.02, z);
+      m.userData.noCast = true;
       this.scene.add(m);
     };
     mk(190, 12, 0, 6);            // east-west
@@ -352,6 +381,7 @@ export class World {
       flick.light.position.set(x + wp.x, 6.6, z + wp.z);
       flick.glow.position.set(x + wp.x, 6.6, z + wp.z);
       this.scene.add(flick.light, flick.glow);
+      this._lightPool(x + wp.x, z + wp.z, 7.5, 0xff9a4a, 0.38);
     }
     this.addCollider(x - 0.25, 0, z - 0.25, x + 0.25, 7, z + 0.25, 'fence');
   }
@@ -374,6 +404,7 @@ export class World {
     glow.position.set(x, 1.3, z);
     this.scene.add(glow);
     this.lights.push({ light, glow, base: 9, flicker: 0.4, t: Math.random() * 10 });
+    this._lightPool(x, z, 4.5, 0xff7a2a, 0.5);
 
     // ember particles (cheap points)
     const emberGeo = new THREE.BufferGeometry();
@@ -530,6 +561,7 @@ export class World {
     glow.position.set(x, 1.2, z);
     this.scene.add(glow);
     this.lights.push({ light: fire, glow, base: 16, flicker: 0.35, t: 0 });
+    this._lightPool(x, z, 6.5, 0xff8a30, 0.46);
 
     const emberGeo = new THREE.BufferGeometry();
     const ep = [];
@@ -541,6 +573,76 @@ export class World {
     embers.position.set(x, 0.6, z);
     this.scene.add(embers);
     this.lights.push({ embers, t: 0 });
+  }
+
+  // additive radial light-pool decal on the ground (fake bounce light)
+  _lightPool(x, z, radius, color, opacity) {
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(radius * 2, radius * 2),
+      new THREE.MeshBasicMaterial({
+        map: glowSprite('rgba(255,255,255,1)', 'rgba(255,255,255,0)'),
+        color, transparent: true, opacity,
+        blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+      })
+    );
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, 0.045, z);
+    m.renderOrder = 2;
+    m.userData.noCast = m.userData.noReceive = true;
+    this.scene.add(m);
+  }
+
+  // distant water-tower silhouette (landmark on the horizon)
+  _waterTower(x, z) {
+    const g = new THREE.Group();
+    const mat = new THREE.MeshStandardMaterial({ color: 0x272d35, roughness: 0.85, metalness: 0.45 });
+    for (const [lx, lz] of [[-2.1, -2.1], [2.1, -2.1], [-2.1, 2.1], [2.1, 2.1]]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.18, 14, 6), mat);
+      leg.position.set(lx, 7, lz);
+      g.add(leg);
+    }
+    for (const y of [4, 8.5, 12]) {
+      for (const rot of [0, Math.PI / 2]) {
+        const brace = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.1, 0.1), mat);
+        brace.position.y = y;
+        brace.rotation.y = rot;
+        g.add(brace);
+      }
+    }
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.3, 5, 14), mat);
+    tank.position.y = 16.4;
+    g.add(tank);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(3.6, 1.7, 14), mat);
+    roof.position.y = 19.8;
+    g.add(roof);
+    g.position.set(x, 0, z);
+    this.scene.add(g);
+    this.addCollider(x - 3, 0, z - 3, x + 3, 14, z + 3, 'fence');
+  }
+
+  // wooden direction signpost (SAFE ZONE / FOREST / CITY)
+  _signpost(x, z, rot) {
+    const g = new THREE.Group();
+    const wood = new THREE.MeshStandardMaterial({ color: 0x54402a, roughness: 0.95 });
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 2.7, 7), wood);
+    post.position.y = 1.35;
+    g.add(post);
+    const labels = ['SAFE ZONE \u2192', 'FOREST \u2192', 'CITY \u2192'];
+    for (let i = 0; i < 3; i++) {
+      const tex = signTexture(labels[i]);
+      const face = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 });
+      const board = new THREE.Mesh(
+        new THREE.BoxGeometry(1.7, 0.42, 0.07),
+        [wood, wood, wood, wood, face, face]
+      );
+      board.position.set(0.72, 2.32 - i * 0.52, 0);
+      board.rotation.y = (i - 1) * 0.13;
+      g.add(board);
+    }
+    g.position.set(x, 0, z);
+    g.rotation.y = rot;
+    this.scene.add(g);
+    this.addCollider(x - 0.2, 0, z - 0.2, x + 0.2, 2.7, z + 0.2, 'fence');
   }
 
   // per-frame: flicker lights, animate embers

@@ -262,22 +262,7 @@ export function blobShadow() {
   return new THREE.CanvasTexture(c);
 }
 
-// ---------- sky dome gradient ----------
-export function skyTexture() {
-  const [c, ctx] = makeCanvas(64, 512);
-  const g = ctx.createLinearGradient(0, 0, 0, 512);
-  g.addColorStop(0.0, '#010204');
-  g.addColorStop(0.42, '#070c16');
-  g.addColorStop(0.62, '#0d1524');
-  g.addColorStop(0.78, '#16233a');
-  g.addColorStop(0.92, '#1d2f4a');
-  g.addColorStop(1.0, '#131c2c');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 64, 512);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
+// ---------- sky dome gradient: see skyTexture() at end of file ----------
 
 // ---------- blood decal ----------
 export function bloodDecal(seed = 1) {
@@ -312,6 +297,123 @@ export function bulletHole() {
   g.addColorStop(1, 'rgba(60,60,60,0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// ---------- road roughness: wet asphalt + puddles (dark = shiny) ----------
+// white/light = rough (dry), dark = smooth (puddle). Used as roughnessMap so
+// puddles pick up moon/lamp reflections from the PMREM environment.
+export function roadRoughnessTexture(seed = 21) {
+  const [c, ctx] = makeCanvas(512, 512);
+  const rng = rand(seed + 5);
+  ctx.fillStyle = '#c9c9c9';            // dry asphalt ~0.79 roughness
+  ctx.fillRect(0, 0, 512, 512);
+  // subtle dry variation
+  speckle(ctx, 512, 512, 2400, ['#bcbcbc', '#d4d4d4', '#b2b2b2'], 2, 5, 0.5, rng);
+  // puddle blobs — smooth (dark) with soft edges
+  const blob = (x, y, r, tone) => {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, tone);
+    g.addColorStop(0.35, tone);
+    g.addColorStop(0.75, tone.replace('0.95', '0.5'));
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(x, y, r, r * (0.55 + rng() * 0.5), rng() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  for (let i = 0; i < 14; i++) {
+    blob(rng() * 512, rng() * 512, 26 + rng() * 60, 'rgba(18,18,20,0.95)');
+  }
+  // damp streaks (tire tracks / seams) — moderately smooth
+  ctx.globalAlpha = 0.5;
+  for (let i = 0; i < 10; i++) {
+    const x = rng() * 512;
+    const g = ctx.createLinearGradient(x, 0, x + 30, 0);
+    g.addColorStop(0, 'rgba(90,90,95,0)');
+    g.addColorStop(0.5, 'rgba(90,90,95,0.7)');
+    g.addColorStop(1, 'rgba(90,90,95,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x, 0, 30, 512);
+  }
+  ctx.globalAlpha = 1;
+  return toTexture(c, 1, false); // linear data — not sRGB
+}
+
+// ---------- wooden signboard with text ----------
+export function signTexture(lines) {
+  const [c, ctx] = makeCanvas(256, 96);
+  const rng = rand(3);
+  ctx.fillStyle = '#6b4a2b';
+  ctx.fillRect(0, 0, 256, 96);
+  // wood grain
+  ctx.strokeStyle = 'rgba(40,24,12,0.5)';
+  for (let i = 0; i < 26; i++) {
+    ctx.globalAlpha = 0.2 + rng() * 0.3;
+    ctx.lineWidth = 1 + rng() * 2;
+    const y = rng() * 96;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.bezierCurveTo(80, y + (rng() - 0.5) * 10, 170, y + (rng() - 0.5) * 10, 256, y);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  // border
+  ctx.strokeStyle = '#3a2712';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(3, 3, 250, 90);
+  // text
+  ctx.fillStyle = '#f2e6cf';
+  ctx.font = 'bold 40px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(0,0,0,0.8)';
+  ctx.shadowBlur = 4;
+  ctx.shadowOffsetY = 2;
+  ctx.fillText(lines, 128, 50);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+// ---------- sky: deeper gradient + soft cloud bands ----------
+export function skyTexture() {
+  const [c, ctx] = makeCanvas(256, 512);
+  const g = ctx.createLinearGradient(0, 0, 0, 512);
+  g.addColorStop(0.0, '#010204');
+  g.addColorStop(0.42, '#060b14');
+  g.addColorStop(0.62, '#0b1322');
+  g.addColorStop(0.78, '#142036');
+  g.addColorStop(0.92, '#1b2c47');
+  g.addColorStop(1.0, '#121a2a');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 512);
+  // moonlit cloud bands (soft, horizontal)
+  const rng = rand(9);
+  for (let i = 0; i < 9; i++) {
+    const y = 90 + rng() * 300;
+    const h = 14 + rng() * 36;
+    const cg = ctx.createLinearGradient(0, y - h, 0, y + h);
+    const a = 0.05 + rng() * 0.10;
+    cg.addColorStop(0, 'rgba(120,150,200,0)');
+    cg.addColorStop(0.5, `rgba(130,160,210,${a})`);
+    cg.addColorStop(1, 'rgba(120,150,200,0)');
+    ctx.fillStyle = cg;
+    // wavy band
+    ctx.beginPath();
+    ctx.moveTo(0, y - h);
+    for (let x = 0; x <= 256; x += 32) {
+      ctx.lineTo(x, y - h + Math.sin(x * 0.05 + i) * 6);
+    }
+    for (let x = 256; x >= 0; x -= 32) {
+      ctx.lineTo(x, y + h + Math.sin(x * 0.04 + i * 2) * 8);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;

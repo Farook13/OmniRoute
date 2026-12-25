@@ -13,6 +13,8 @@ import { WaveDirector } from './systems/WaveDirector.js';
 import { Pickups } from './systems/Pickups.js';
 import { UI } from './ui/UI.js';
 import { TouchControls } from './input/TouchControls.js';
+import { Rain } from './fx/Weather.js';
+import { skyTexture } from './world/textures.js';
 
 // -----------------------------------------------------------
 // renderer / scene / camera
@@ -27,7 +29,20 @@ const renderer = new THREE.WebGLRenderer({
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, isCoarsePointer ? 1.25 : 1.75));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.24;
+renderer.toneMappingExposure = 1.4;
+
+// software renderers (headless SwiftShader/llvmpipe) can't afford shadows
+// or dense weather — the E2E tests run on one
+let isSoftwareGL = false;
+try {
+  const gl = renderer.getContext();
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  const rs = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
+  isSoftwareGL = /swiftshader|software|llvmpipe|basic render/i.test(rs);
+} catch (e) { /* ignore */ }
+const useShadows = !isCoarsePointer && !isSoftwareGL;
+renderer.shadowMap.enabled = useShadows;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(PLAYER.fov, window.innerWidth / window.innerHeight, 0.08, 500);
@@ -44,10 +59,12 @@ let stageIdx = 0;
 
 // system references (assigned during boot)
 let _world, _fx, _player, _weapons, _zombies, _waves, _pickups;
+let _rain, _flashlight;
 
 stages.push(() => ui.boot(0.1, 'GENERATING TERRAIN…'));
 stages.push(() => {
   _world = new World(scene);
+  _world.moonLight.castShadow = useShadows;
   ui.boot(0.45, 'BUILDING THE TOWN…');
 });
 stages.push(() => {
@@ -72,6 +89,7 @@ stages.push(() => {
 stages.push(() => {
   wireCallbacks();
   setupTouch();
+  finalizeVisuals();
   ui.boot(1.0, 'PRESS DEPLOY');
   ui.hideBoot();
   state = 'menu';
@@ -90,6 +108,63 @@ const weapons = () => _weapons;
 const zombies = () => _zombies;
 const waves = () => _waves;
 const pickups = () => _pickups;
+
+// -----------------------------------------------------------
+// visual pass: shadow flags, image-based lighting, flashlight, rain
+// -----------------------------------------------------------
+function isCameraChild(o) {
+  let p = o;
+  while (p) { if (p === camera) return true; p = p.parent; }
+  return false;
+}
+
+function finalizeVisuals() {
+  // everything built during boot may cast/receive — except sky, ground,
+  // road planes, light pools, and the first-person viewmodel
+  scene.traverse((o) => {
+    if (!o.isMesh) return;
+    const additive = o.material && o.material.transparent &&
+      o.material.blending === THREE.AdditiveBlending;
+    const transparent = o.material && o.material.transparent;
+    o.castShadow = !o.userData.noCast && !isCameraChild(o) && !additive && !transparent;
+    o.receiveShadow = !o.userData.noReceive && !transparent;
+  });
+
+  // image-based lighting from a tiny procedural night scene — gives wet
+  // asphalt, metal and glass something real to reflect (moon + warm pools)
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  const domeMat = new THREE.MeshBasicMaterial({ map: skyTexture(), side: THREE.BackSide });
+  domeMat.color.setRGB(1.9, 2.0, 2.4);   // brighten reflections (values > 1 allowed)
+  envScene.add(new THREE.Mesh(new THREE.SphereGeometry(40, 16, 12), domeMat));
+  const warm = new THREE.MeshBasicMaterial({ color: 0xff9a4a });
+  warm.color.setRGB(2.4, 1.4, 0.6);      // warm lamp reflections read on wet ground
+  for (const [x, y, z, sz] of [[8, 1.5, -6, 4], [-7, 1.2, 5, 3], [2, 1, 9, 3]]) {
+    const q = new THREE.Mesh(new THREE.PlaneGeometry(sz, sz), warm);
+    q.position.set(x, y, z);
+    q.lookAt(0, 1, 0);
+    envScene.add(q);
+  }
+  const moonMat = new THREE.MeshBasicMaterial({ color: 0xcfe0ff });
+  moonMat.color.setRGB(3.0, 3.2, 3.6);
+  const moonQ = new THREE.Mesh(new THREE.PlaneGeometry(10, 10), moonMat);
+  moonQ.position.set(-20, 25, -30);
+  moonQ.lookAt(0, 0, 0);
+  envScene.add(moonQ);
+  scene.environment = pmrem.fromScene(envScene, 0.05).texture;
+  pmrem.dispose();
+
+  // player flashlight — warm spot slung slightly off-axis like the reference
+  _flashlight = new THREE.SpotLight(0xffe9c4, 340, 60, 0.46, 0.5, 1.5);
+  _flashlight.position.set(0.3, -0.22, 0.1);
+  const flTarget = new THREE.Object3D();
+  flTarget.position.set(0, -0.08, -1);
+  camera.add(_flashlight, flTarget);
+  _flashlight.target = flTarget;
+
+  // rain follows the camera everywhere
+  _rain = new Rain(scene, isCoarsePointer || isSoftwareGL);
+}
 
 // -----------------------------------------------------------
 // game session bookkeeping
@@ -414,6 +489,7 @@ function frame() {
 
   if (state === 'menu') {
     world().update(dt, time);
+    if (_rain) _rain.update(dt, camera);
     updateMenuCamera(dt, time);
     audio.tickAmbient(dt, camera.position);
     renderer.render(scene, camera);
@@ -432,6 +508,7 @@ function frame() {
     wav.tickPrep();
     pk.update(dt, p, time);
     world().update(dt, time);
+    if (_rain) _rain.update(dt, camera);
     fx().update(dt);
 
     // ---- audio listener ----
@@ -475,6 +552,7 @@ function frame() {
     p.update(dt);          // death cam continues
     z.update(dt, p, time);
     world().update(dt, time);
+    if (_rain) _rain.update(dt, camera);
     fx().update(dt);
     renderer.render(scene, camera);
 

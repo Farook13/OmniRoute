@@ -32,6 +32,7 @@ const modules = [
   '../src/systems/Pickups.js',
   '../src/ui/UI.js',
   '../src/input/TouchControls.js',
+  '../src/fx/Weather.js',
 ];
 
 let failed = 0;

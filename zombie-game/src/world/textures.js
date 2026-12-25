@@ -730,11 +730,13 @@ export function puddleAlphaTexture(seed = 61, size = 256) {
 export function enhanceWithHD(tex, name) {
   if (!tex || typeof window === 'undefined' || typeof Image === 'undefined') return tex;
   const bases = ['assets/hd/', './assets/hd/', 'hd/', './hd/'];
+  const urls = [];
+  for (const b of bases) urls.push(b + name + '.jpg', b + name + '.png');
   let i = 0;
   const loader = new THREE.TextureLoader();
   const tryNext = () => {
-    if (i >= bases.length) return;
-    const url = bases[i++] + name + '.png';
+    if (i >= urls.length) return;
+    const url = urls[i++];
     try {
       loader.load(url, (t) => {
         tex.image = t.image;

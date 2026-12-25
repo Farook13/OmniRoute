@@ -3,3 +3,10 @@ test/shots/
 
 # the import-check stub for `three` (recreated by test/check.mjs)
 node_modules/
+
+# APK build staging + signing key (the built APK in dist/ is committed)
+build/
+dist/*.pem
+dist/*.apk.tmp
+
+__pycache__/

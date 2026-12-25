@@ -56,6 +56,33 @@ automatically on coarse-pointer devices:
 Portrait orientation shows a "rotate your device" hint. On touch devices the
 engine disables antialiasing and caps pixel ratio to keep the frame rate up.
 
+### 🤖 Android APK
+
+A ready-to-install build lives at **`dist/nightfall.apk`** (~270 KB, fully
+offline — the game is bundled inside as WebView assets):
+
+```bash
+adb install dist/nightfall.apk        # or copy the file to your phone
+```
+
+On the phone: open the file → allow "install unknown apps" for your file
+manager → install → tap **NIGHTFALL**. It locks to landscape and opens the
+same touch-controls game. No network access is required at runtime.
+
+Rebuild it any time (no Android SDK needed — the APK is assembled and
+v1-signed by pure Python + openssl):
+
+```bash
+python3 -m venv .apkenv && .apkenv/bin/pip install cryptography pyaxmlparser
+.apkenv/bin/python zombie-game/tools/apk/build.py
+```
+
+The pipeline (`tools/apk/`): esbuild bundles the game into a classic script
+→ `axml.py` writes a binary `AndroidManifest.xml` → `dex.py` emits a
+`classes.dex` with a one-class WebView launcher activity → `signer.py`
+produces the JAR signature (`META-INF`). `targetSdkVersion` is 28 so
+v1-only signing stays installable on current Android.
+
 ## 🕹 Gameplay
 
 - **Waves of the undead** — walkers, sprinting runners, and tanky brutes from

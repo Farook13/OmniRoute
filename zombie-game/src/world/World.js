@@ -35,8 +35,9 @@ export class World {
 
   // ---------- public helpers ----------
   // Push a circle (x,z,radius) out of all world AABB colliders.
-  resolveCircle(pos, radius, height = 1.7) {
+  resolveCircle(pos, radius, height = 1.7, skip = null) {
     for (const c of this.colliders) {
+      if (c === skip) continue;
       // vertical overlap check (skip low obstacles the player can stand on? all are solid)
       const feet = pos.y, head = pos.y + height;
       if (head < c.min.y + 0.02 || feet > c.max.y - 0.02) continue;
@@ -313,11 +314,11 @@ export class World {
 
     // ----- wrecked cars -----
     const carSpots = [
-      [4, -24, 0.3], [-6, 30, -0.4], [30, 8, 1.2], [-30, 6, 0.1],
-      [48, -22, 2.1], [-18, -48, 0.9], [24, 44, -1.1], [-50, 18, 1.7],
+      [4, -24, 0.3, true], [-6, 30, -0.4], [30, 8, 1.2, true], [-30, 6, 0.1],
+      [48, -22, 2.1], [-18, -48, 0.9, true], [24, 44, -1.1], [-50, 18, 1.7],
       [7, -60, 0.2], [-70, -18, 2.6],
     ];
-    for (const [x, z, rot] of carSpots) this._wreckedCar(x, z, rot);
+    for (const [x, z, rot, drv] of carSpots) this._wreckedCar(x, z, rot, !!drv);
 
     // ----- fences (low, walk-over-blocker) -----
     this._fenceRun(-76, -60, -76, 60);
@@ -412,7 +413,7 @@ export class World {
     this.fireEmitters.push({ x, y: 1.05, z, kind: 'barrel' });
   }
 
-  _wreckedCar(x, z, rot) {
+  _wreckedCar(x, z, rot, drivable = false) {
     const rng = this.rng;
     const g = new THREE.Group();
     // weathered SUV palette — muddy rust-browns from the reference
@@ -493,8 +494,10 @@ export class World {
     // rugged wheels
     const wheelGeo = new THREE.CylinderGeometry(0.47, 0.47, 0.34, 10);
     const wheelMat = new THREE.MeshStandardMaterial({ color: 0x131417, roughness: 1 });
+    const wheels = [];
     for (const [wx, wz] of [[1.5, 1.0], [1.5, -1.0], [-1.5, 1.0], [-1.5, -1.0]]) {
       const w = new THREE.Mesh(wheelGeo, wheelMat);
+      wheels.push(w);
       w.rotation.x = Math.PI / 2;
       w.position.set(wx, 0.47, wz);
       g.add(w);
@@ -506,9 +509,12 @@ export class World {
 
     g.position.set(x, 0, z);
     g.rotation.y = rot;
-    if (rng() < 0.3) g.rotation.z = 0.14; // crashed tilt
+    if (!drivable && rng() < 0.3) g.rotation.z = 0.14; // crashed tilt (drivables stay upright)
     this.scene.add(g);
     this.addCollider(x - 2.5, 0, z - 1.4, x + 2.5, 2.1, z + 1.4, 'car');
+    if (drivable) {
+      (this.drivables ||= []).push({ group: g, wheels, heading: rot, collider: this.colliders[this.colliders.length - 1] });
+    }
   }
 
   _fenceRun(x1, z1, x2, z2) {

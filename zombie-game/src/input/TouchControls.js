@@ -165,6 +165,7 @@ export class TouchControls {
     this._btn('t-reload', () => p.onReload && p.onReload());
 
     this._btn('t-melee', () => p.onMelee && p.onMelee());
+    this._btn('t-vehicle', () => p.onVehicleToggle && p.onVehicleToggle());
 
     this._btn('t-ads', () => {
       p.ads = !p.ads;

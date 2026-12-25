@@ -66,6 +66,9 @@ export class Player {
     this.onWeaponSlot = null;
     this.onWeaponCycle = null;
     this.onMelee = null;
+    this.onVehicleToggle = null;  // set by main → Vehicles.toggle (KeyE)
+    this.onVehicleHit = null;     // (dmg) => hull damage while driving
+    this.inVehicle = false;
 
     this._bindInput();
   }
@@ -109,6 +112,7 @@ export class Player {
       this.keys.add(k);
       if (k === 'KeyR' && this.onReload) this.onReload();
       if (k === 'KeyF' && this.onMelee) this.onMelee();
+      if (k === 'KeyE' && this.onVehicleToggle) this.onVehicleToggle();
       if (/^Digit[1-7]$/.test(k) && this.onWeaponSlot) {
         this.onWeaponSlot(Number(k.slice(5)));
       }
@@ -176,6 +180,7 @@ export class Player {
   // ----------------------------------------------------------
   takeDamage(amount, source) {
     if (!this.alive) return;
+    if (this.inVehicle && this.onVehicleHit) { this.onVehicleHit(amount); return; }
     const scaled = amount * this.difficultyDef.dmgTaken;
     this.health -= scaled;
     this.lastDamageTime = performance.now() / 1000;

@@ -14,6 +14,7 @@ import { Pickups } from './systems/Pickups.js';
 import { UI } from './ui/UI.js';
 import { initSettings } from './ui/Settings.js';
 import { Profile, UPGRADE_MAX, SKILL_MAX, CAMPAIGN_STAGES } from './systems/Profile.js';
+import { Vehicles } from './systems/Vehicles.js';
 import { TouchControls } from './input/TouchControls.js';
 import { Rain } from './fx/Weather.js';
 import { Environment } from './fx/Environment.js';
@@ -64,7 +65,7 @@ const stages = [];
 let stageIdx = 0;
 
 // system references (assigned during boot)
-let _world, _fx, _player, _weapons, _zombies, _waves, _pickups;
+let _world, _fx, _player, _weapons, _zombies, _waves, _pickups, _vehicles;
 let _rain, _flashlight, _env;
 const lowEndFX = isCoarsePointer || isSoftwareGL;
 
@@ -92,6 +93,10 @@ stages.push(() => {
   _weapons.zombies = _zombies;
   _waves = new WaveDirector(_zombies, _world, audio);
   _pickups = new Pickups(scene, _world);
+  _vehicles = new Vehicles({ world: _world, player: _player, camera, audio });
+  _vehicles.profile = profile;
+  _vehicles.claimDrivables(_world.drivables || []);
+  _vehicles.touchAxes = () => _player.touchMove;
   ui.boot(0.9, 'THE DEAD ARE WAKING…');
 });
 stages.push(() => {
@@ -198,6 +203,7 @@ function resetSession() {
   pickups().clear();
   fx().clear();
   waves().reset();
+  if (_vehicles) _vehicles.reset();
   ui.clearFeed();
   ui.setHealth(PLAYER.maxHealth);
   ui.setStamina(PLAYER.staminaMax);
@@ -327,6 +333,9 @@ function wireCallbacks() {
   p.onWeaponSlot = (n) => w.slot(n);
   p.onWeaponCycle = (dir) => w.cycle(dir);
   p.onMelee = () => w.melee();
+  p.onVehicleToggle = () => { if (_vehicles) _vehicles.toggle(); };
+  p.onVehicleHit = (dmg) => { if (_vehicles) _vehicles.damageCar(dmg); };
+  if (_vehicles) _vehicles.setWeapons(w);
 
   p.onDamaged = () => {
     ui.damageFlash();
@@ -686,8 +695,10 @@ function frame() {
     elapsed += dt;
 
     // ---- simulate ----
-    p.update(dt);
+    if (_vehicles && _vehicles.driving) _vehicles.update(dt);
+    else p.update(dt);
     w.update(dt, time);
+    w.vmRoot.visible = !(_vehicles && _vehicles.driving);
     z.update(dt, p, time);
     wav.playerPos = p.pos;
     wav.update(dt);
@@ -714,7 +725,7 @@ function frame() {
     fx().update(dt);
 
     // ---- audio listener ----
-    const eye = p.eyePos;
+    const eye = (_vehicles && _vehicles.driving) ? camera.position : p.eyePos;
     const fwd = camera.getWorldDirection(new THREE.Vector3());
     audio.setListener(eye, fwd);
     audio.tickAmbient(dt, eye);
@@ -733,8 +744,13 @@ function frame() {
     }
     syncWeaponUICheap();
 
-    // reload prompt
-    if (!w.reloading && w.ammo.mag === 0 && w.ammo.reserve > 0) {
+    // context prompt: driving > near vehicle > reload
+    const vehNear = (_vehicles && !_vehicles.driving) ? _vehicles.nearbyText(p.pos) : null;
+    if (_vehicles && _vehicles.driving) {
+      ui.prompt(_vehicles.statusText());
+    } else if (vehNear) {
+      ui.prompt(vehNear);
+    } else if (!w.reloading && w.ammo.mag === 0 && w.ammo.reserve > 0) {
       ui.prompt('PRESS <b>R</b> TO RELOAD');
     } else if (w.reloading) {
       ui.prompt('RELOADING…');
@@ -811,6 +827,7 @@ window.__nightfall = {
   get world() { return _world; },
   get pickups() { return _pickups; },
   get profile() { return profile; },
+  get vehicles() { return _vehicles; },
 };
 
 frame();

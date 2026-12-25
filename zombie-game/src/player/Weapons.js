@@ -169,6 +169,7 @@ export class WeaponSystem {
 
     this.onHit = null;          // (zombie, headshot, killed) => score events
     this.profile = null;        // set by main: upgrades + skill multipliers
+    this.driving = false;       // set by Vehicles: no firing from the driver's seat
     this.onAmmoChanged = null;
 
     for (const key of Object.keys(WEAPONS)) {
@@ -333,7 +334,7 @@ export class WeaponSystem {
   // -------------------------------------------------------
   pressTrigger() {
     this.triggerHeld = true;
-    this.tryFire();
+    if (!this.driving) this.tryFire();
   }
   releaseTrigger() {
     this.triggerHeld = false;
@@ -507,6 +508,7 @@ export class WeaponSystem {
   // reload / melee
   // -------------------------------------------------------
   startReload() {
+    if (this.driving) return;
     const w = this.def;
     const ammo = this.ammo;
     if (this.reloading || ammo.mag >= this.effMag(this.current) || ammo.reserve <= 0) return;

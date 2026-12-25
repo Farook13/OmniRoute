@@ -13,7 +13,7 @@ import { WaveDirector } from './systems/WaveDirector.js';
 import { Pickups } from './systems/Pickups.js';
 import { UI } from './ui/UI.js';
 import { initSettings } from './ui/Settings.js';
-import { Profile, UPGRADE_MAX, SKILL_MAX } from './systems/Profile.js';
+import { Profile, UPGRADE_MAX, SKILL_MAX, CAMPAIGN_STAGES } from './systems/Profile.js';
 import { TouchControls } from './input/TouchControls.js';
 import { Rain } from './fx/Weather.js';
 import { Environment } from './fx/Environment.js';
@@ -54,6 +54,7 @@ scene.add(camera); // required so the viewmodel (camera child) renders
 const ui = new UI();
 const audio = new AudioSystem();
 const profile = new Profile();
+let mode = 'survival';   // survival | campaign | explore
 let frameNo = 0;
 
 // -----------------------------------------------------------
@@ -296,6 +297,28 @@ function wireCallbacks() {
   applySkills();
   ui.setProfile(profile);
   ui.setMission(profile.missionLabel());
+  ui.setCampaignStatus(profile.campaignStatus());
+
+  // campaign stage complete -> reward, victory screen
+  waves().onCampaignComplete = (def) => {
+    const done = profile.completeCampaignStage();
+    const next = profile.campaignStageDef();
+    state = 'victory';
+    player().inputEnabled = false;
+    if (touch) touch.reset();
+    if (document.pointerLockElement) document.exitPointerLock();
+    audio.resume();
+    ui.showVictory({
+      title: profile.data.campaignDone ? 'CAMPAIGN COMPLETE' : 'STAGE COMPLETE',
+      sub: `${def.name} — cleared`,
+      reward: done ? done.reward : def.reward,
+      kills: weapons().stats.kills,
+      score: waves().score,
+      next: next ? next.name : 'CAMPAIGN COMPLETE',
+      hasNext: !!next,
+    });
+    ui.setCampaignStatus(profile.campaignStatus());
+  };
 
   // ---- input actions → weapon system ----
   p.onFirePressed = () => w.pressTrigger();
@@ -430,21 +453,49 @@ function lockPointer() {
   } catch { /* handled by pointerlockerror */ }
 }
 
-function deploy() {
+function deploy(m) {
+  if (typeof m === 'string') mode = m;
   audio.init();
   audio.resume();
   resetSession();
   ui.hideMenu();
   ui.hideGameOver();
+  ui.hideVictory();
+  ui.hideNotice();
   ui.hidePause();
   ui.showHUD();
   state = 'playing';
   player().inputEnabled = true;
   if (touch) touch.reset();
-  waves().startFirstWave();
+  if (mode === 'explore') {
+    waves().campaign = null;
+    setupExplore();
+  } else {
+    if (mode === 'campaign') {
+      const def = profile.campaignStageDef();
+      waves().campaign = def ? { name: def.name, waves: def.waves, boss: def.boss } : null;
+      if (!def) mode = 'survival';
+    } else waves().campaign = null;
+    waves().startFirstWave();
+  }
   ui.setObjective(waves().objectiveText);
   lockPointer();
   if (player().touchMode) goFullscreen();
+}
+
+function setupExplore() {
+  // free-roam scavenge: ambient infected + supply caches, no wave director
+  const types = ['walker', 'walker', 'runner', 'walker', 'crawler', 'brute'];
+  const pts = [..._world.spawnPoints].sort(() => Math.random() - 0.5);
+  for (let i = 0; i < Math.min(10, pts.length); i++) {
+    const z = _zombies.spawn(types[i % types.length], pts[i], 1);
+    if (z) z.aggro = false;
+  }
+  for (let i = 0; i < 8; i++) {
+    const p = pts[(i * 3 + 1) % pts.length];
+    if (p) _pickups.drop(p.clone());
+  }
+  waves().objectiveText = 'EXPLORE — scavenge the city · kills bank scrap & XP';
 }
 
 // best-effort immersive fullscreen on phones (silently ignored where unsupported)
@@ -486,7 +537,9 @@ function quitToMenu() {
   if (document.pointerLockElement) document.exitPointerLock();
   ui.hidePause();
   ui.hideGameOver();
+  ui.hideVictory();
   ui.hideHUD();
+  ui.setCampaignStatus(profile.campaignStatus());
   ui.showMenu();
   audio.resume();
 }
@@ -505,7 +558,21 @@ document.addEventListener('pointerlockerror', () => {
   }
 });
 
-document.getElementById('btn-play').addEventListener('click', deploy);
+document.getElementById('btn-play').addEventListener('click', () => deploy('survival'));
+document.getElementById('btn-campaign').addEventListener('click', () => {
+  if (!profile.campaignStageDef()) {
+    ui.showNotice('CAMPAIGN COMPLETE', 'All campaign stages cleared. The endless horde awaits in SURVIVAL (DEPLOY) — your earned scrap, upgrades and skills carry over.');
+    return;
+  }
+  deploy('campaign');
+});
+document.getElementById('btn-explore').addEventListener('click', () => deploy('explore'));
+document.getElementById('btn-multiplayer').addEventListener('click', () => ui.showNotice(
+  'MULTIPLAYER — UNFINISHED',
+  'Co-op multiplayer is not implemented in this build — no fake lobbies here. Campaign, Survival and Explore are fully playable; multiplayer arrives in a future update.'));
+document.getElementById('btn-notice-close').addEventListener('click', () => ui.hideNotice());
+document.getElementById('btn-vic-next').addEventListener('click', () => deploy('campaign'));
+document.getElementById('btn-vic-menu').addEventListener('click', quitToMenu);
 document.getElementById('btn-resume').addEventListener('click', resumeGame);
 document.getElementById('btn-restart').addEventListener('click', deploy);
 document.getElementById('btn-retry').addEventListener('click', deploy);

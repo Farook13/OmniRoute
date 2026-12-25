@@ -27,6 +27,8 @@ export class WaveDirector {
     this.onSpawn = null;
     this.onWeaponUnlock = null;
     this.objectiveText = 'Survive the night.';
+    this.campaign = null;             // { name, waves, boss } during a campaign run
+    this.onCampaignComplete = null;   // (stageDef) => void
 
     this._clearedRewards = new Set();
     this._bossWaves = new Set();
@@ -42,6 +44,7 @@ export class WaveDirector {
     this.score = 0;
     this._clearedRewards = new Set();
     this._bossWaves = new Set();
+    this.campaign = null;
     this.objectiveText = 'Survive the night.';
   }
 
@@ -79,7 +82,7 @@ export class WaveDirector {
     } else if (this.state === 'active') {
       // live remaining count in the objective line
       const remaining = this.zombies.aliveCount() + this.toSpawn;
-      this.objectiveText = `Eliminate the horde — ${remaining} remaining`;
+      this.objectiveText = this.campaign ? `${this.campaign.name} — ${remaining} remaining` : `Eliminate the horde — ${remaining} remaining`;
       // spawn drip-feed
       if (this.toSpawn > 0) {
         this.spawnTimer -= dt;
@@ -100,7 +103,7 @@ export class WaveDirector {
     this.toSpawn = n;
     this.spawnTimer = 0.5;
     this.spawnInterval = Math.max(0.55, 1.7 - this.wave * 0.06);
-    this.objectiveText = `Eliminate the horde — ${n} remaining`;
+    this.objectiveText = this.campaign ? `${this.campaign.name} — ${n} remaining` : `Eliminate the horde — ${n} remaining`;
     if (this.audio) this.audio.waveHorn();
     if (this.onWaveStart) this.onWaveStart(this.wave, n);
   }
@@ -110,8 +113,13 @@ export class WaveDirector {
     const w = this.wave;
     let type = 'walker';
     const countType = (t) => this.zombies.zombies.filter(z => z.type === t && z.alive).length;
+    // campaign boss stage: guaranteed boss on wave 1
+    if (this.campaign && this.campaign.boss && w === 1 && !this._bossWaves.has('campaign')) {
+      type = 'boss';
+      this._bossWaves.add('campaign');
+    }
     // boss every 5th wave (one per boss wave)
-    if (w >= 5 && w % 5 === 0 && !this._bossWaves.has(w) && countType('boss') === 0) {
+    if (type === 'walker' && w >= 5 && w % 5 === 0 && !this._bossWaves.has(w) && countType('boss') === 0) {
       type = 'boss';
       this._bossWaves.add(w);
     }
@@ -178,6 +186,15 @@ export class WaveDirector {
       if (this.onWeaponUnlock) this.onWeaponUnlock('rifle');
     }
     if (this.onWaveCleared) this.onWaveCleared(this.wave, rewards);
+
+    // campaign: final wave cleared -> stage complete
+    if (this.campaign && this.wave >= this.campaign.waves) {
+      this.state = 'done';
+      const def = this.campaign;
+      this.campaign = null;
+      if (this.onCampaignComplete) this.onCampaignComplete(def);
+      return;
+    }
 
     // brief lull then next prep
     this.state = 'prep';

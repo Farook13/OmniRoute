@@ -32,6 +32,12 @@ export class UI {
       menu: $('menu'),
       pause: $('pause'),
       gameover: $('gameover'),
+      victory: $('victory'),
+      vicTitle: $('vic-title'), vicSub: $('vic-sub'), vicReward: $('vic-reward'),
+      vicKills: $('vic-kills'), vicScore: $('vic-score'), vicNext: $('vic-next'),
+      vicNextBtn: $('btn-vic-next'),
+      notice: $('notice'), noticeTitle: $('notice-title'), noticeText: $('notice-text'),
+      campaignStatus: $('campaign-status'),
       controls: $('controls'),
       settings: $('settings'),
       workshop: $('workshop'),
@@ -130,6 +136,24 @@ export class UI {
   }
   showGameOver() { this.el.gameover.classList.remove('hidden'); }
   hideGameOver() { this.el.gameover.classList.add('hidden'); }
+  showVictory(o) {
+    this.el.vicTitle.textContent = o.title;
+    this.el.vicSub.textContent = o.sub;
+    this.el.vicReward.textContent = `+${o.reward} SCRAP`;
+    this.el.vicKills.textContent = o.kills;
+    this.el.vicScore.textContent = o.score;
+    this.el.vicNext.textContent = o.next || '—';
+    this.el.vicNextBtn.style.display = o.hasNext ? '' : 'none';
+    this.el.victory.classList.remove('hidden');
+  }
+  hideVictory() { this.el.victory.classList.add('hidden'); }
+  showNotice(title, text) {
+    this.el.noticeTitle.textContent = title;
+    this.el.noticeText.textContent = text;
+    this.el.notice.classList.remove('hidden');
+  }
+  hideNotice() { this.el.notice.classList.add('hidden'); }
+  setCampaignStatus(txt) { if (this.el.campaignStatus) this.el.campaignStatus.textContent = txt ? `· ${txt}` : ''; }
 
   // ---------- HUD updates ----------
   setHealth(hp, max = 100) {

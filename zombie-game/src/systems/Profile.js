@@ -20,6 +20,13 @@ const MISSION_TEMPLATES = [
   { id: 'wave', label: (m) => `Reach wave ${m.need}`, base: 4, growth: 2, reward: 90 },
 ];
 
+export const CAMPAIGN_STAGES = [
+  { name: 'FIRST CONTACT', desc: 'Survive 2 waves', waves: 2, boss: false, reward: 150 },
+  { name: 'HOLD THE LINE', desc: 'Survive 3 waves', waves: 3, boss: false, reward: 250 },
+  { name: 'APEX PREDATOR', desc: 'Destroy the boss', waves: 1, boss: true, reward: 500 },
+  { name: 'ENDLESS NIGHT', desc: 'Survive 5 waves', waves: 5, boss: false, reward: 800 },
+];
+
 function defaults() {
   return {
     xp: 0, level: 1, skillPoints: 0, scrap: 0,
@@ -27,6 +34,7 @@ function defaults() {
     upgrades: {},
     ownedWeapons: [],
     stats: { kills: 0, headshots: 0, bestWave: 0, missionsDone: 0 },
+    campaignStage: 0, campaignDone: false,
     mission: null,
   };
 }
@@ -51,6 +59,8 @@ export class Profile {
         upgrades: parsed.upgrades || {},
       };
       if (this.data.mission && (!this.data.mission.id || typeof this.data.mission.need !== 'number')) this.data.mission = null;
+      this.data.campaignStage = Math.max(0, Math.min(CAMPAIGN_STAGES.length, this.data.campaignStage | 0));
+      this.data.campaignDone = !!this.data.campaignDone || this.data.campaignStage >= CAMPAIGN_STAGES.length;
     } catch (e) { /* corrupted save → fresh profile */ }
   }
 
@@ -185,5 +195,27 @@ export class Profile {
 
   noteWave(n) {
     if (n > this.data.stats.bestWave) { this.data.stats.bestWave = n; this.save(); }
+  }
+
+  // ---- campaign progression ----
+  campaignStageDef() {
+    if (this.data.campaignDone) return null;
+    return CAMPAIGN_STAGES[this.data.campaignStage] || null;
+  }
+
+  completeCampaignStage() {
+    const def = CAMPAIGN_STAGES[this.data.campaignStage];
+    if (!def) return null;
+    this.data.scrap += def.reward;
+    this.data.campaignStage++;
+    if (this.data.campaignStage >= CAMPAIGN_STAGES.length) this.data.campaignDone = true;
+    this.save();
+    return def;
+  }
+
+  campaignStatus() {
+    if (this.data.campaignDone) return 'CAMPAIGN COMPLETE';
+    const def = CAMPAIGN_STAGES[this.data.campaignStage];
+    return def ? `STAGE ${this.data.campaignStage + 1}/${CAMPAIGN_STAGES.length} — ${def.name}` : '';
   }
 }

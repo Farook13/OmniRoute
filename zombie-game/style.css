@@ -710,3 +710,8 @@ html, body {
   #minimap { width: 104px; height: 104px; }
   .ws-name { width: 110px; }
 }
+
+/* ---- campaign status / victory / notice ---- */
+.btn-tag { font-size: 10px; letter-spacing: 1px; opacity: .7; margin-left: 6px; }
+.btn-tag.soon { color: #f0b23c; opacity: 1; }
+.notice-text { color: #cfd6de; font-size: 14px; line-height: 1.55; margin: 10px 0 18px; }

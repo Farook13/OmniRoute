@@ -112,6 +112,9 @@
 
       <div class="menu-buttons">
         <button id="btn-play" class="btn btn-primary">▶ &nbsp;DEPLOY</button>
+        <button id="btn-campaign" class="btn">▶ &nbsp;CAMPAIGN<span id="campaign-status" class="btn-tag"></span></button>
+        <button id="btn-explore" class="btn">🧭 &nbsp;EXPLORE CITY</button>
+        <button id="btn-multiplayer" class="btn">🌐 &nbsp;MULTIPLAYER<span class="btn-tag soon">UNFINISHED</span></button>
         <button id="btn-how" class="btn">☰ &nbsp;CONTROLS</button>
         <button id="btn-settings" class="btn">⚙ &nbsp;SETTINGS</button>
       </div>
@@ -258,6 +261,36 @@
       <div class="menu-buttons">
         <button id="btn-retry" class="btn btn-primary">DEPLOY AGAIN</button>
         <button id="btn-go-menu" class="btn">MAIN MENU</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ CAMPAIGN VICTORY ============ -->
+  <div id="victory" class="overlay hidden">
+    <div class="panel go-panel">
+      <div class="go-skull">★</div>
+      <h2 class="go-title" id="vic-title">STAGE COMPLETE</h2>
+      <div class="go-sub" id="vic-sub">cleared</div>
+      <div class="go-stats">
+        <div><span class="gs-label">REWARD</span><span class="gs-value" id="vic-reward">+0 SCRAP</span></div>
+        <div><span class="gs-label">KILLS</span><span class="gs-value" id="vic-kills">0</span></div>
+        <div><span class="gs-label">SCORE</span><span class="gs-value" id="vic-score">0</span></div>
+        <div><span class="gs-label">NEXT</span><span class="gs-value" id="vic-next">—</span></div>
+      </div>
+      <div class="menu-buttons">
+        <button id="btn-vic-next" class="btn btn-primary">NEXT STAGE</button>
+        <button id="btn-vic-menu" class="btn">MAIN MENU</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ NOTICE (honesty panel) ============ -->
+  <div id="notice" class="overlay hidden">
+    <div class="panel">
+      <h2 id="notice-title">NOTICE</h2>
+      <p id="notice-text" class="notice-text"></p>
+      <div class="menu-buttons">
+        <button id="btn-notice-close" class="btn btn-primary">UNDERSTOOD</button>
       </div>
     </div>
   </div>

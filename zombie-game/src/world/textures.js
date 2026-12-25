@@ -464,3 +464,38 @@ export function normalFromTexture(tex, strength = 1) {
   n.anisotropy = 4;
   return n;   // colorSpace stays linear — correct for normal data
 }
+
+// ---------- hazard plate (loot chests, industrial signage) ----------
+export function hazardTexture() {
+  const [c, ctx] = makeCanvas(128, 64);
+  ctx.fillStyle = '#c98a1e';
+  ctx.fillRect(0, 0, 128, 64);
+  // diagonal black stripes
+  ctx.save();
+  ctx.beginPath(); ctx.rect(0, 44, 128, 20); ctx.clip();
+  ctx.strokeStyle = '#101012';
+  ctx.lineWidth = 10;
+  for (let x = -20; x < 150; x += 22) {
+    ctx.beginPath(); ctx.moveTo(x, 68); ctx.lineTo(x + 24, 40); ctx.stroke();
+  }
+  ctx.restore();
+  // trefoil-ish radiation mark
+  ctx.fillStyle = '#101012';
+  const cx = 64, cy = 22;
+  ctx.beginPath(); ctx.arc(cx, cy, 7, 0, Math.PI * 2); ctx.fill();
+  for (let i = 0; i < 3; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI * 2) / 3;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a - 0.5) * 6, cy + Math.sin(a - 0.5) * 6);
+    ctx.lineTo(cx + Math.cos(a) * 17, cy + Math.sin(a) * 17);
+    ctx.lineTo(cx + Math.cos(a + 0.5) * 6, cy + Math.sin(a + 0.5) * 6);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.strokeStyle = '#101012';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, 124, 60);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}

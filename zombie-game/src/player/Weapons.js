@@ -60,20 +60,48 @@ function buildViewModel(key) {
     g.add(box(0.012, 0.03, 0.02, steel, 0, 0.075, -0.36));         // sight
     g.add(box(0.06, 0.02, 0.02, steel, 0, 0.07, -0.02));           // rear sight
     g.userData.muzzle = V(0, 0.03, -0.41);
-  } else { // rifle
-    g.add(box(0.07, 0.095, 0.5, dark, 0, 0.02, -0.1));             // receiver
-    g.add(box(0.05, 0.05, 0.34, steel, 0, 0.03, -0.4));            // barrel
-    const mag = box(0.055, 0.17, 0.1, new THREE.MeshStandardMaterial({
-      color: 0x6b4a22, roughness: 0.7, metalness: 0.5, emissive: 0x402a10, emissiveIntensity: 1.4,
-    }), 0, -0.1, -0.04);
-    mag.rotation.x = -0.35;
-    g.add(mag);
-    g.add(box(0.07, 0.1, 0.2, wood, 0, -0.01, 0.2));               // stock
-    g.add(box(0.06, 0.06, 0.14, wood, 0, -0.02, -0.16));           // handguard
-    g.add(box(0.014, 0.04, 0.02, steel, 0, 0.08, -0.55));          // front sight
-    g.add(box(0.07, 0.025, 0.03, steel, 0, 0.075, -0.05));         // rear sight
-    g.add(box(0.05, 0.06, 0.1, dark, 0, -0.05, 0.1));              // grip
-    g.userData.muzzle = V(0, 0.03, -0.58);
+  } else { // rifle — modern tan carbine (SCAR-style reference)
+    const tan = metal(0x8f7a5a, 0.6, 0.35);        // FDE receiver + handguard
+    const black = metal(0x17181b, 0.55, 0.6);
+    const glass = new THREE.MeshStandardMaterial({
+      color: 0x27405a, roughness: 0.15, metalness: 0.9,
+      emissive: 0x1a2c40, emissiveIntensity: 1.3,
+    });
+    // receiver + top rail
+    g.add(box(0.07, 0.1, 0.44, tan, 0, 0.02, -0.1));
+    g.add(box(0.072, 0.018, 0.4, black, 0, 0.075, -0.1));
+    // handguard with side vents
+    g.add(box(0.062, 0.07, 0.3, tan, 0, 0.03, -0.4));
+    for (let i = 0; i < 3; i++) {
+      g.add(box(0.066, 0.02, 0.05, black, 0, 0.015, -0.33 - i * 0.085));
+      g.add(box(0.066, 0.02, 0.05, black, 0, 0.05, -0.33 - i * 0.085));
+    }
+    // barrel + muzzle brake
+    g.add(box(0.03, 0.03, 0.18, black, 0, 0.035, -0.62));
+    g.add(box(0.042, 0.042, 0.05, steel, 0, 0.035, -0.72));
+    // optic: scope body + blued lens, on a riser
+    g.add(box(0.05, 0.02, 0.12, black, 0, 0.09, -0.16));           // mount
+    g.add(box(0.045, 0.05, 0.17, black, 0, 0.12, -0.18));          // tube
+    g.add(box(0.03, 0.03, 0.02, glass, 0, 0.12, -0.27));           // objective lens
+    g.add(box(0.03, 0.03, 0.02, glass, 0, 0.12, -0.09));           // ocular
+    // charging handle / ejection port
+    g.add(box(0.076, 0.028, 0.06, black, 0, 0.055, -0.03));
+    // curved magazine (two segments)
+    const magA = box(0.05, 0.13, 0.09, black, 0, -0.1, -0.05);
+    magA.rotation.x = -0.22;
+    const magB = box(0.05, 0.09, 0.09, black, 0, -0.19, -0.08);
+    magB.rotation.x = -0.5;
+    g.add(magA, magB);
+    // pistol grip
+    const grip = box(0.05, 0.12, 0.07, black, 0, -0.07, 0.1);
+    grip.rotation.x = 0.25;
+    g.add(grip);
+    // folding stock + buttpad
+    g.add(box(0.06, 0.08, 0.16, tan, 0, 0.02, 0.2));
+    g.add(box(0.055, 0.1, 0.045, black, 0, 0.0, 0.29));
+    // flip-up front sight
+    g.add(box(0.012, 0.035, 0.02, black, 0, 0.09, -0.53));
+    g.userData.muzzle = V(0, 0.035, -0.76);
   }
   return g;
 }

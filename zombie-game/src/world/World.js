@@ -192,15 +192,26 @@ export class World {
     this._buildOutskirts();
     this._waterTower(58, -66);
     this._signpost(6.5, 11.5, -0.6);
+    this._refinery(88, -50);
 
     // ---------- safe-zone campfire (spawn area) ----------
     this._buildCampfire(0, 0);
 
-    // spawn ring points for zombies
+    // spawn ring points for zombies — keep clear of the refinery complex so
+    // nothing spawns inside (or behind) its tanks and pipes
+    const refineryZone = (x, z) => Math.hypot(x - 90, z + 44) < 30;
     for (let i = 0; i < 40; i++) {
       const a = (i / 40) * Math.PI * 2;
       const d = 46 + rng() * 44;
-      this.spawnPoints.push(V(Math.cos(a) * d, 0, Math.sin(a) * d));
+      const x = Math.cos(a) * d, z = Math.sin(a) * d;
+      if (!refineryZone(x, z)) this.spawnPoints.push(V(x, 0, z));
+    }
+    let guard = 0;
+    while (this.spawnPoints.length < 40 && guard++ < 400) {
+      const a = rng() * Math.PI * 2;
+      const d = 46 + rng() * 44;
+      const x = Math.cos(a) * d, z = Math.sin(a) * d;
+      if (!refineryZone(x, z)) this.spawnPoints.push(V(x, 0, z));
     }
   }
 
@@ -243,6 +254,7 @@ export class World {
 
     for (let i = 0; i < lots.length; i++) {
       const [x, z, w, d, h, rot] = lots[i];
+      if (i === 2) { this._ruinedTower(x, z, rot); continue; }   // landmark: boarded-up ruin
       this._building(x, z, w, d, h, rot, facadeMats[i % facadeMats.length]);
     }
 
@@ -394,35 +406,91 @@ export class World {
   _wreckedCar(x, z, rot) {
     const rng = this.rng;
     const g = new THREE.Group();
-    const colors = [0x4a2020, 0x1f2a38, 0x2c2c2c, 0x33301f, 0x1e3328];
+    // weathered SUV palette — muddy rust-browns from the reference
+    const colors = [0x6e4a2c, 0x5f4530, 0x4e4a33, 0x6b3a2a, 0x57463a];
     const bodyMat = new THREE.MeshStandardMaterial({
-      color: colors[(rng() * colors.length) | 0], roughness: 0.55, metalness: 0.6,
+      color: colors[(rng() * colors.length) | 0], roughness: 0.85, metalness: 0.35,
+      envMapIntensity: 0.7,
     });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.9, 1.9), bodyMat);
-    body.position.y = 0.75;
+    const trim = new THREE.MeshStandardMaterial({ color: 0x1a1b1e, roughness: 0.9, metalness: 0.4 });
+    const glass = new THREE.MeshStandardMaterial({
+      color: 0x0a0c10, roughness: 0.25, metalness: 0.85, envMapIntensity: 1.2,
+    });
+
+    // lower body / chassis
+    const body = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.95, 2.0), bodyMat);
+    body.position.y = 0.8;
     g.add(body);
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.8, 1.75), bodyMat);
-    cabin.position.set(-0.2, 1.5, 0);
+    // hood (front, slightly lower)
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.42, 1.94), bodyMat);
+    hood.position.set(1.6, 1.32, 0);
+    g.add(hood);
+    // tall cabin (SUV greenhouse)
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.95, 1.9), bodyMat);
+    cabin.position.set(-0.45, 1.7, 0);
     g.add(cabin);
-    // dark windows
-    const glass = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.55, 1.78),
-      new THREE.MeshStandardMaterial({ color: 0x0a0c10, roughness: 0.3, metalness: 0.8 }));
-    glass.position.set(-0.2, 1.55, 0);
-    g.add(glass);
-    // wheels
-    const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.3, 10);
-    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111214, roughness: 1 });
-    for (const [wx, wz] of [[1.4, 0.95], [1.4, -0.95], [-1.4, 0.95], [-1.4, -0.95]]) {
+    // slanted windshield
+    const ws = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.7, 1.82), glass);
+    ws.position.set(1.05, 1.68, 0);
+    ws.rotation.z = 0.55;
+    g.add(ws);
+    // side windows
+    const side = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.6, 1.94), glass);
+    side.position.set(-0.5, 1.74, 0);
+    g.add(side);
+    // rear cargo window
+    const rear = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.6, 1.7), glass);
+    rear.position.set(-1.93, 1.72, 0);
+    g.add(rear);
+    // roof rails
+    for (const rz of [-0.7, 0.7]) {
+      const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 2.6, 6), trim);
+      rail.rotation.z = Math.PI / 2;
+      rail.position.set(-0.45, 2.26, rz);
+      g.add(rail);
+      for (const rx of [-1.5, 0.6]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.14, 0.07), trim);
+        leg.position.set(rx, 2.18, rz);
+        g.add(leg);
+      }
+    }
+    // grille + headlights + bumpers
+    const grille = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.4, 1.6), trim);
+    grille.position.set(2.32, 1.1, 0);
+    g.add(grille);
+    const lightMat = new THREE.MeshStandardMaterial({
+      color: 0xcfc8a8, roughness: 0.35, metalness: 0.4,
+      emissive: 0x3a3828, emissiveIntensity: 0.6,
+    });
+    for (const hz of [-0.7, 0.7]) {
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.22, 0.42), lightMat);
+      hl.position.set(2.3, 1.42, hz);
+      g.add(hl);
+    }
+    for (const bx of [2.36, -2.36]) {
+      const bump = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.28, 2.04), trim);
+      bump.position.set(bx, 0.62, 0);
+      g.add(bump);
+    }
+    // rugged wheels
+    const wheelGeo = new THREE.CylinderGeometry(0.47, 0.47, 0.34, 10);
+    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x131417, roughness: 1 });
+    for (const [wx, wz] of [[1.5, 1.0], [1.5, -1.0], [-1.5, 1.0], [-1.5, -1.0]]) {
       const w = new THREE.Mesh(wheelGeo, wheelMat);
       w.rotation.x = Math.PI / 2;
-      w.position.set(wx, 0.42, wz);
+      w.position.set(wx, 0.47, wz);
       g.add(w);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.36, 8), bodyMat);
+      hub.rotation.x = Math.PI / 2;
+      hub.position.set(wx, 0.47, wz);
+      g.add(hub);
     }
+
     g.position.set(x, 0, z);
     g.rotation.y = rot;
     if (rng() < 0.3) g.rotation.z = 0.14; // crashed tilt
     this.scene.add(g);
-    this.addCollider(x - 2.4, 0, z - 1.3, x + 2.4, 1.9, z + 1.3, 'car');
+    this.addCollider(x - 2.5, 0, z - 1.4, x + 2.5, 2.1, z + 1.4, 'car');
   }
 
   _fenceRun(x1, z1, x2, z2) {
@@ -491,8 +559,10 @@ export class World {
       const a = (i / 60) * Math.PI * 2 + rng() * 0.05;
       const d = 104 + rng() * 6;
       const h = 8 + rng() * 9;
+      const tx = Math.cos(a) * d, tz = Math.sin(a) * d;
+      if (Math.hypot(tx - 88, tz + 50) < 24) continue;   // keep the refinery clear
       const cone = new THREE.Mesh(new THREE.ConeGeometry(3 + rng() * 2.5, h, 6), mat);
-      cone.position.set(Math.cos(a) * d, h / 2, Math.sin(a) * d);
+      cone.position.set(tx, h / 2, tz);
       this.scene.add(cone);
     }
     // hills beyond
@@ -606,6 +676,216 @@ export class World {
     g.rotation.y = rot;
     this.scene.add(g);
     this.addCollider(x - 0.2, 0, z - 0.2, x + 0.2, 2.7, z + 0.2, 'fence');
+  }
+
+  // boarded-up concrete ruin (reference: derelict tower with plywood windows,
+  // external stair, rubble skirt)
+  _ruinedTower(x, z, rot) {
+    const g = new THREE.Group();
+    const rng = this.rng;
+    const M = this.mats;
+    const concrete = M.wall.clone();
+    concrete.color = new THREE.Color(0x9a9284);          // bleached concrete
+    const dark = M.roof;
+    const W = 12, D = 12, FH = 3.5, FLOORS = 4;
+
+    for (let f = 0; f < FLOORS; f++) {
+      const y0 = f * FH;
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(W, FH, D), f === 0 ? M.brick : concrete);
+      slab.position.y = y0 + FH / 2;
+      g.add(slab);
+      // strong horizontal cornice bands between floors (signature of the ref)
+      const band = new THREE.Mesh(new THREE.BoxGeometry(W + 0.5, 0.35, D + 0.5), dark);
+      band.position.y = y0 + FH;
+      g.add(band);
+      // boarded-up windows on the lower floors
+      if (f < 3) {
+        for (let wI = 0; wI < 3; wI++) {
+          if (rng() < 0.55) continue;
+          const side = (f + wI) % 4;
+          const off = (wI - 1) * 3.2;
+          const plank = new THREE.Mesh(
+            new THREE.BoxGeometry(side % 2 === 0 ? 1.6 : 0.1, 0.9, side % 2 === 0 ? 0.1 : 1.6),
+            new THREE.MeshStandardMaterial({ color: 0x6b5433, roughness: 1 })
+          );
+          const inset = 6.05;
+          if (side === 0) plank.position.set(off, y0 + 1.9, inset);
+          else if (side === 1) plank.position.set(inset, y0 + 1.9, off);
+          else if (side === 2) plank.position.set(off, y0 + 1.9, -inset);
+          else plank.position.set(-inset, y0 + 1.9, off);
+          plank.rotation.z = (rng() - 0.5) * 0.5;
+          g.add(plank);
+        }
+      }
+    }
+
+    // overhanging roof slab (dark, deep eaves like the reference)
+    const roofSlab = new THREE.Mesh(new THREE.BoxGeometry(W + 1.6, 0.55, D + 1.6), dark);
+    roofSlab.position.y = FLOORS * FH + 0.6;
+    g.add(roofSlab);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(W - 1.5, 0.9, D - 1.5), concrete);
+    cap.position.y = FLOORS * FH + 1.3;
+    g.add(cap);
+
+    // external stair flight along the south face (climbs outside the wall)
+    const stairMat = new THREE.MeshStandardMaterial({ color: 0x3c4148, roughness: 0.7, metalness: 0.6 });
+    for (let i = 0; i < 8; i++) {
+      const step = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.12, 1.5), stairMat);
+      step.position.set(-W / 2 + 1.3 + i * 0.44, 0.28 + i * 0.4, D / 2 + 1.5);
+      g.add(step);
+    }
+    const stringer = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.16, 0.1), stairMat);
+    stringer.position.set(-W / 2 + 3.1, 1.9, D / 2 + 2.25);
+    stringer.rotation.z = -0.74;
+    g.add(stringer);
+    const landing = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.12, 1.7), stairMat);
+    landing.position.set(-W / 2 + 5.6, 3.6, D / 2 + 0.95);
+    g.add(landing);
+    for (const [rx, ry, rz] of [
+      [-W / 2 + 1.3, 1.1, D / 2 + 2.25],
+      [-W / 2 + 4.9, 3.6, D / 2 + 2.25],
+      [-W / 2 + 5.6, 4.1, D / 2 + 1.7],
+    ]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.0, 0.07), stairMat);
+      post.position.set(rx, ry, rz);
+      g.add(post);
+    }
+
+    // rubble skirt: broken chunks + leaning planks
+    const rubbleMat = new THREE.MeshStandardMaterial({ color: 0x77726a, roughness: 1 });
+    for (let i = 0; i < 14; i++) {
+      const a = rng() * Math.PI * 2;
+      const r = 6.6 + rng() * 2.4;
+      const chunk = new THREE.Mesh(new THREE.DodecahedronGeometry(0.25 + rng() * 0.4, 0), rubbleMat);
+      chunk.position.set(Math.cos(a) * r, 0.15, Math.sin(a) * r);
+      chunk.rotation.set(rng() * 3, rng() * 3, 0);
+      chunk.scale.y = 0.6;
+      g.add(chunk);
+    }
+    for (let i = 0; i < 4; i++) {
+      const plank = new THREE.Mesh(
+        new THREE.BoxGeometry(0.35, 0.06, 2.2),
+        new THREE.MeshStandardMaterial({ color: 0x6b5433, roughness: 1 })
+      );
+      plank.position.set((rng() - 0.5) * 12, 0.5, (rng() < 0.5 ? 1 : -1) * (6.4 + rng() * 1.5));
+      plank.rotation.set((rng() - 0.5) * 0.8, rng() * 3, (rng() - 0.5) * 0.6);
+      g.add(plank);
+    }
+
+    g.position.set(x, 0, z);
+    g.rotation.y = rot;
+    this.scene.add(g);
+    this.addCollider(x - 6.4, 0, z - 6.4, x + 6.4, FLOORS * FH + 1, z + 6.4, 'building');
+  }
+
+  // refinery landmark on the east edge (reference: rusty tank farm +
+  // smokestacks + pipe runs) — reads as a hazy silhouette through the fog
+  _refinery(x, z) {
+    const M = this.mats;
+    const g = new THREE.Group();
+    const pipeMat = M.metal;
+    const bandMat = new THREE.MeshStandardMaterial({
+      color: 0x7a3c2c, roughness: 0.8, metalness: 0.5, envMapIntensity: 0.8,
+    });
+
+    // --- storage tanks (2) with dome tops and catwalk rings ---
+    const tankAt = (tx, tz, r, h) => {
+      const t = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 18), pipeMat);
+      t.position.set(tx, h / 2, tz);
+      g.add(t);
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2), pipeMat);
+      dome.position.set(tx, h, tz);
+      dome.scale.y = 0.5;
+      g.add(dome);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(r + 0.15, 0.07, 5, 20), bandMat);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(tx, h * 0.75, tz);
+      g.add(ring);
+      // ladder
+      for (const lx of [-0.2, 0.2]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, h, 0.06), bandMat);
+        rail.position.set(tx + r + 0.1, h / 2, tz + lx);
+        g.add(rail);
+      }
+      for (let i = 1; i < 7; i++) {
+        const rung = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.44), bandMat);
+        rung.position.set(tx + r + 0.1, (h / 7) * i, tz);
+        g.add(rung);
+      }
+      this.addCollider(x + tx - r, 0, z + tz - r, x + tx + r, h + 2, z + tz + r, 'building');
+    };
+    tankAt(0, 0, 4.2, 9);
+    tankAt(-2, 13, 3.4, 7.5);
+
+    // --- twin smokestacks with banding ---
+    const stackAt = (sx, sy, h) => {
+      const s1 = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.7, h, 14), pipeMat);
+      s1.position.set(sx, h / 2, sy);
+      g.add(s1);
+      for (let b = 0; b < 3; b++) {
+        const band = new THREE.Mesh(new THREE.CylinderGeometry(1.36 + b * 0.08, 1.4 + b * 0.08, 1.6, 14), bandMat);
+        band.position.set(sx, h - 2.5 - b * 4, sy);
+        g.add(band);
+      }
+      const lip = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.14, 5, 16), bandMat);
+      lip.rotation.x = Math.PI / 2;
+      lip.position.set(sx, h, sy);
+      g.add(lip);
+      this.addCollider(x + sx - 1.6, 0, z + sy - 1.6, x + sx + 1.6, h, z + sy + 1.6, 'building');
+    };
+    stackAt(9, 4, 26);
+    stackAt(13, -3, 21);
+
+    // --- distillation column with platforms ---
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 18, 12), pipeMat);
+    col.position.set(6, 9, 14);
+    g.add(col);
+    for (const py of [6, 11, 16]) {
+      const pf = new THREE.Mesh(new THREE.TorusGeometry(1.7, 0.1, 5, 18), bandMat);
+      pf.rotation.x = Math.PI / 2;
+      pf.position.set(6, py, 14);
+      g.add(pf);
+    }
+    this.addCollider(x + 6 - 1.4, 0, z + 14 - 1.4, x + 6 + 1.4, 18, z + 14 + 1.4, 'building');
+
+    // --- pipe run connecting the farm ---
+    const mkPipe = (px, pz, len, rotY, y) => {
+      const p1 = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, len, 8), pipeMat);
+      p1.rotation.z = Math.PI / 2;
+      p1.rotation.y = rotY;
+      p1.position.set(px, y, pz);
+      g.add(p1);
+      for (const e of [-len / 2, len / 2]) {
+        const joint = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 6), bandMat);
+        joint.position.set(
+          px + Math.cos(rotY) * e, y, pz - Math.sin(rotY) * e
+        );
+        g.add(joint);
+      }
+    };
+    mkPipe(3, 6.5, 14, 0.4, 3.2);
+    mkPipe(6.5, 9, 9, Math.PI / 2 + 0.3, 5.5);
+    // vertical feeder
+    const feed = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 6, 8), pipeMat);
+    feed.position.set(2, 3, 8.5);
+    g.add(feed);
+
+    // --- process building ---
+    const pb = new THREE.Mesh(new THREE.BoxGeometry(9, 6.5, 7), pipeMat);
+    pb.position.set(10, 3.25, 14);
+    g.add(pb);
+    const pbRoof = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.4, 7.6), M.roof);
+    pbRoof.position.set(10, 6.7, 14);
+    g.add(pbRoof);
+    for (let v = 0; v < 3; v++) {
+      const vent = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 1.4, 8), bandMat);
+      vent.position.set(7.5 + v * 2.4, 7.5, 14);
+      g.add(vent);
+    }
+    this.addCollider(x + 10 - 4.5, 0, z + 14 - 3.5, x + 10 + 4.5, 6.5, z + 14 + 3.5, 'building');
+
+    g.position.set(x, 0, z);
+    this.scene.add(g);
   }
 
   // snap the moon's shadow box onto the player (texel grid → no shimmer)

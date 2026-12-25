@@ -630,6 +630,7 @@ window.__nightfall = {
   get zombies() { return _zombies; },
   get env() { return _env; },
   get world() { return _world; },
+  get pickups() { return _pickups; },
 };
 
 frame();

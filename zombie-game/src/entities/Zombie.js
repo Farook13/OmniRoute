@@ -34,17 +34,23 @@ function buildZombieModel(type) {
   const s = def.scale;
   const group = new THREE.Group();
 
-  const skin = SKIN_TONES[(rnd() * SKIN_TONES.length) | 0];
-  const shirt = SHIRT_COLORS[(rnd() * SHIRT_COLORS.length) | 0];
-  const pants = PANT_COLORS[(rnd() * PANT_COLORS.length) | 0];
-  const eye = EYE_COLORS[(rnd() * EYE_COLORS.length) | 0];
+  let skin = SKIN_TONES[(rnd() * SKIN_TONES.length) | 0];
+  let shirt = SHIRT_COLORS[(rnd() * SHIRT_COLORS.length) | 0];
+  let pants = PANT_COLORS[(rnd() * PANT_COLORS.length) | 0];
+  let eye = EYE_COLORS[(rnd() * EYE_COLORS.length) | 0];
+  // class-defining colours
+  if (type === 'toxic') { skin = 0x86b45e; shirt = 0x3d5a2e; eye = 0x9dff57; }
+  else if (type === 'exploder') { shirt = 0x7a4a22; eye = 0xff5a2a; }
+  else if (type === 'boss') { shirt = 0x4a1616; eye = 0xff2222; }
+  else if (type === 'armored') { shirt = 0x5d646c; eye = 0xcfe8ff; }
+  else if (type === 'screamer') { skin = 0xb8a88e; eye = 0xffe9a3; }
 
   const matSkin = new THREE.MeshStandardMaterial({
     color: skin, roughness: 0.92, metalness: 0,
     emissive: new THREE.Color(skin).multiplyScalar(0.16),
   });
   const matShirt = new THREE.MeshStandardMaterial({
-    color: shirt, roughness: 1,
+    color: shirt, roughness: type === 'armored' ? 0.45 : 1, metalness: type === 'armored' ? 0.85 : 0,
     emissive: new THREE.Color(shirt).multiplyScalar(0.3),
   });
   const matPants = new THREE.MeshStandardMaterial({
@@ -55,8 +61,10 @@ function buildZombieModel(type) {
     color: 0x111111, emissive: eye, emissiveIntensity: 5, roughness: 0.4,
   });
 
-  const wide = type === 'brute' ? 1.35 : type === 'runner' ? 0.86 : 1;
-  const lean = type === 'runner' ? 0.34 : 0.16;
+  const WIDE = { brute: 1.35, runner: 0.86, boss: 1.5, armored: 1.14, exploder: 1.1, toxic: 1.06, crawler: 0.92, screamer: 0.95 };
+  const LEAN = { runner: 0.34, crawler: 1.05, boss: 0.1, brute: 0.2 };
+  const wide = WIDE[type] || 1;
+  const lean = LEAN[type] ?? 0.16;
 
   // torso
   const torso = new THREE.Mesh(G.box, matShirt);
@@ -98,6 +106,31 @@ function buildZombieModel(type) {
   }
   headPivot.rotation.x = lean * 0.5;
   group.add(headPivot);
+
+  // class signature props: exploder belly, armored/boss helmet
+  let matBelly = null;
+  if (type === 'exploder') {
+    matBelly = new THREE.MeshStandardMaterial({
+      color: 0xc46a26, roughness: 0.55, emissive: 0xff6a1a, emissiveIntensity: 0.55,
+    });
+    const belly = new THREE.Mesh(G.sphere, matBelly);
+    belly.scale.set(0.52, 0.5, 0.34);
+    belly.position.set(0, 1.1, 0.14);
+    group.add(belly);
+  }
+  if (type === 'armored' || type === 'boss') {
+    const helmMat = new THREE.MeshStandardMaterial({
+      color: type === 'boss' ? 0x3a2226 : 0x767e88, roughness: 0.4, metalness: 0.9,
+    });
+    const helm = new THREE.Mesh(G.box, helmMat);
+    helm.scale.set(0.37, 0.17, 0.37);
+    helm.position.y = 0.35;
+    headPivot.add(helm);
+    const crest = new THREE.Mesh(G.box, helmMat);
+    crest.scale.set(0.08, 0.12, 0.3);
+    crest.position.y = 0.46;
+    headPivot.add(crest);
+  }
 
   // arms — pivot at shoulder so we can swing/reach
   const mkArm = (side) => {
@@ -176,7 +209,7 @@ function buildZombieModel(type) {
   shadow.position.y = 0.03;
   group.add(shadow);
 
-  return { group, torso, headPivot, armL, armR, legL, legR, matEye };
+  return { group, torso, headPivot, armL, armR, legL, legR, matEye, matBelly };
 }
 
 // invisible hitboxes for raycasting
@@ -241,6 +274,16 @@ export class Zombie {
     this.group.position.copy(this.pos);
     this.group.scale.setScalar(this.def.scale * (0.95 + Math.random() * 0.1));
     this.hitboxes = buildHitboxes(this.group, type);
+    if (type === 'crawler') this.group.scale.y *= 0.58;
+    this._spitCd = 2 + Math.random() * 2;
+    this._proj = null;
+    this._fuseT = -1;
+    this._exploded = false;
+    this._pendingExplode = false;
+    this._screamCd = 2.5 + Math.random() * 2;
+    this._chargeCd = 3.5;
+    this._charging = 0;
+    this._chargeHit = false;
 
     this._phaseSpeed = 0;
   }
@@ -251,6 +294,7 @@ export class Zombie {
     let dmg = amount;
     const headshot = part === 'head';
     if (part === 'legs') dmg = amount * 0.65;
+    if (this.def.armor && part !== 'head') dmg *= (1 - this.def.armor);
 
     this.hp -= dmg;
     this.hitFlash = 0.12;
@@ -291,6 +335,7 @@ export class Zombie {
     this.deathT = 0;
     this.corpseT = ZOMBIE.corpseTime;
     this.deathDir = dir ? Math.atan2(dir.x, dir.z) : Math.random() * Math.PI * 2;
+    if (this.type === 'exploder' && !this._exploded) this._pendingExplode = true;
     if (audio) audio.zombieDie(this.pos.clone().add(V(0, 1.4, 0)));
     // disable hitboxes
     for (const h of this.hitboxes) h.userData.zombie = null;
@@ -306,8 +351,23 @@ export class Zombie {
     const def = this.def;
     const pPos = player.pos;
 
+    // exploder: detonates on death (once)
+    if (this._pendingExplode && world && world.explodeAt) {
+      this._pendingExplode = false;
+      this._exploded = true;
+      world.explodeAt(this.pos.x, 0.8, this.pos.z, true);
+      if (fx && fx.spawnExplosion) fx.spawnExplosion(this.pos.clone().add(V(0, 0.8, 0)));
+      if (audio && audio.explosion) audio.explosion();
+    }
+    this._updateProj(dt, player, fx);
+
     // ---------- dead: fall, linger, sink ----------
     if (this.state === 'dead') {
+      if (this._proj) {
+        if (this._proj.mesh.parent) this._proj.mesh.parent.remove(this._proj.mesh);
+        this._proj.mesh.material.dispose();
+        this._proj = null;
+      }
       this.deathT += dt;
       const k = Math.min(1, this.deathT / 0.55);
       const ease = 1 - (1 - k) * (1 - k);
@@ -337,7 +397,7 @@ export class Zombie {
     if (this.groanT <= 0) {
       this.groanT = 4 + Math.random() * 9;
       if (audio && this.pos.distanceTo(pPos) < 55) {
-        audio.groan(this.pos.clone().add(V(0, 1.5, 0)), this.type === 'brute' ? 0.7 : 1);
+        audio.groan(this.pos.clone().add(V(0, 1.5, 0)), (this.type === 'brute' || this.type === 'boss') ? 0.7 : 1);
       }
     }
 
@@ -387,6 +447,12 @@ export class Zombie {
           wantsMove = true;
           moveSpeed = this.speed;
           this.targetYaw = Math.atan2(toPlayer.x, toPlayer.z);
+          const tb = this._typeBehavior(dt, world, player, audio, fx, distToPlayer, toPlayer);
+          if (tb) {
+            if (tb.speedMult) moveSpeed *= tb.speedMult;
+            if (tb.stop) wantsMove = false;
+            if (tb.yaw !== undefined) this.targetYaw = tb.yaw;
+          }
         }
       } else {
         // wander
@@ -452,6 +518,126 @@ export class Zombie {
     return true;
   }
 
+
+  // ---------- class behaviours (toxic spit, exploder fuse, screamer,
+  // boss charge, crawler lunge) — returns speed/yaw/stop overrides ----
+  _typeBehavior(dt, world, player, audio, fx, dist, toPlayer) {
+    const def = this.def;
+    const pPos = player.pos;
+    if (this.type === 'crawler' && dist < 3.4) return { speedMult: 1.7 };
+
+    if (def.exploder) {
+      if (this._fuseT < 0 && dist < 2.6) this._fuseT = 0.65;
+      if (this._fuseT >= 0) {
+        this._fuseT -= dt;
+        if (this.parts.matBelly) {
+          this.parts.matBelly.emissiveIntensity = Math.sin(performance.now() * 0.03) > 0 ? 2.8 : 0.25;
+        }
+        if (this._fuseT <= 0) {
+          this._exploded = true;
+          if (this.parts.matBelly) this.parts.matBelly.emissiveIntensity = 0.4;
+          if (world && world.explodeAt) {
+            world.explodeAt(this.pos.x, 0.8, this.pos.z, true);
+            if (fx && fx.spawnExplosion) fx.spawnExplosion(this.pos.clone().add(V(0, 0.8, 0)));
+            if (audio && audio.explosion) audio.explosion();
+          }
+          this.hp = 0;
+          this.kill(null, audio);
+        }
+        return { stop: true };
+      }
+      return null;
+    }
+
+    if (def.ranged) {
+      this._spitCd -= dt;
+      if (!this._proj && this._spitCd <= 0 && dist > 5 && dist < 24 && player.alive &&
+          world.hasLOS(this.pos.clone().add(V(0, 1.5, 0)), pPos.clone().add(V(0, 1.3, 0)))) {
+        this._spitCd = 3.1 + Math.random() * 0.9;
+        this._fireSpit(player, audio);
+      }
+      return dist < 4.5 ? { stop: true } : (dist > 10 ? { speedMult: 1.25 } : null);
+    }
+
+    if (def.screamer) {
+      this._screamCd -= dt;
+      if (this._screamCd <= 0 && dist > 6.5 && dist < 15 && player.alive) {
+        this._screamCd = 6.5;
+        if (audio && audio.scream) audio.scream(this.pos);
+        player.trauma = Math.min(1, (player.trauma || 0) + 0.5);
+        player.stamina = 0;
+        player._screamT = 1.4;
+        if (fx) fx.spawnDust(this.pos.clone().add(V(0, 1.6, 0)), 10, [0.9, 0.85, 0.5]);
+      }
+      return dist < 5 ? { stop: true } : null;
+    }
+
+    if (def.boss) {
+      this._chargeCd -= dt;
+      if (this._charging > 0) {
+        this._charging -= dt;
+        if (dist < 2.6 && !this._chargeHit && player.alive) {
+          this._chargeHit = true;
+          player.takeDamage(def.damage * this.dmgMul, this);
+          const d = toPlayer.clone().normalize();
+          player.vel.x += d.x * 7;
+          player.vel.z += d.z * 7;
+          player.vel.y = Math.max(player.vel.y, 3.5);
+        }
+        return { speedMult: 2.7, yaw: this._chargeYaw };
+      }
+      if (this._chargeCd <= 0 && dist >= 6 && dist <= 17 && player.alive) {
+        this._charging = 0.85;
+        this._chargeHit = false;
+        this._chargeCd = 6.5;
+        this._chargeYaw = Math.atan2(toPlayer.x, toPlayer.z);
+        if (audio && audio.groan) audio.groan(this.pos, 0.55);
+        return { speedMult: 2.7, yaw: this._chargeYaw };
+      }
+    }
+    return null;
+  }
+
+  _fireSpit(player, audio) {
+    const from = this.pos.clone().add(V(0, 1.45 * this.def.scale, 0));
+    const to = player.pos.clone().add(V(0, 1.15, 0));
+    const vel = to.sub(from);
+    const dist = vel.length();
+    const dy = vel.y;
+    const flight = dist / 15;
+    vel.normalize().multiplyScalar(15);
+    vel.y = (dy + 0.5 * 9.5 * flight * flight) / flight;   // true ballistic arc
+    const mesh = new THREE.Mesh(G.sphere, new THREE.MeshStandardMaterial({
+      color: 0x7dff4a, emissive: 0x4dff1a, emissiveIntensity: 2.2, roughness: 0.3,
+    }));
+    mesh.scale.setScalar(0.22);
+    mesh.position.copy(from);
+    if (this.group.parent) this.group.parent.add(mesh);
+    this._proj = { mesh, vel, t: 0 };
+    if (audio && audio.groan) audio.groan(this.pos, 1.7);
+  }
+
+  _updateProj(dt, player, fx) {
+    const pr = this._proj;
+    if (!pr) return;
+    pr.t += dt;
+    pr.vel.y -= 9.5 * dt;
+    pr.mesh.position.addScaledVector(pr.vel, dt);
+    const p = pr.mesh.position;
+    const pd = Math.hypot(player.pos.x - p.x, player.pos.z - p.z);
+    let boom = p.y <= 0.12 || pr.t > 3;
+    if (!boom && pd < 1.0 && p.y < 1.9) boom = true;
+    if (boom) {
+      if (fx) fx.spawnDust(p.clone(), 12, [0.4, 0.75, 0.3]);
+      if (pd < 1.7 && p.y < 2.4 && player.alive) {
+        player.takeDamage(16 * this.dmgMul, { type: 'acid' });
+      }
+      if (p.parent) p.parent.remove(p);
+      pr.mesh.material.dispose();
+      this._proj = null;
+    }
+  }
+
   _animate(dt, time, moving, distToPlayer) {
     const { armL, armR, legL, legR, headPivot, torso } = this.parts;
     const speed = this._phaseSpeed;
@@ -459,7 +645,7 @@ export class Zombie {
 
     // legs
     if (moving) {
-      const swing = Math.sin(ph) * 0.65;
+      const swing = Math.sin(ph) * (this.type === 'crawler' ? 0.4 : 0.65);
       legL.pivot.rotation.x = swing;
       legR.pivot.rotation.x = -swing;
       legL.shinPivot.rotation.x = Math.max(0, -Math.sin(ph)) * 0.9;
@@ -567,7 +753,7 @@ export class ZombieManager {
     this.scene.add(z.group);
     this.zombies.push(z);
     for (const h of z.hitboxes) { h.userData.zombie = z; this.hitboxes.push(h); }
-    if (this.audio) this.audio.groan(pos.clone().add(V(0, 1.5, 0)), type === 'brute' ? 0.7 : 1);
+    if (this.audio) this.audio.groan(pos.clone().add(V(0, 1.5, 0)), (type === 'brute' || type === 'boss') ? 0.7 : 1);
     return z;
   }
 

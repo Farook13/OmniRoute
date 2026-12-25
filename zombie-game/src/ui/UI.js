@@ -34,6 +34,12 @@ export class UI {
       gameover: $('gameover'),
       controls: $('controls'),
       settings: $('settings'),
+      workshop: $('workshop'),
+      xpFill: $('xp-fill'),
+      profileLevel: $('profile-level'),
+      scrap: $('scrap'),
+      mission: $('mission'),
+      minimap: $('minimap'),
       boot: $('boot'),
       bootFill: $('boot-fill'),
       bootText: $('boot-text'),
@@ -65,6 +71,63 @@ export class UI {
   hideControls() { this.el.controls.classList.add('hidden'); }
   showSettings() { this.el.settings.classList.remove('hidden'); }
   hideSettings() { this.el.settings.classList.add('hidden'); }
+  showWorkshop() { this.el.workshop.classList.remove('hidden'); }
+  hideWorkshop() { this.el.workshop.classList.add('hidden'); }
+
+  setProfile(profile) {
+    if (!profile) return;
+    if (this.el.xpFill) this.el.xpFill.style.width = `${Math.round(profile.xpProgress() * 100)}%`;
+    if (this.el.profileLevel) this.el.profileLevel.textContent = profile.level;
+    if (this.el.scrap) this.el.scrap.textContent = profile.scrap.toLocaleString();
+  }
+
+  setMission(text) {
+    if (!this.el.mission) return;
+    this.el.mission.textContent = text || '';
+    this.el.mission.classList.toggle('hidden', !text);
+  }
+
+  // north-up tactical minimap: player arrow, horde dots, explosive barrels
+  drawMinimap(player, zombies, barrels) {
+    const cv = this.el.minimap;
+    if (!cv || !player) return;
+    const ctx = cv.getContext('2d');
+    const W = cv.width, cx = W / 2, cy = W / 2;
+    const RANGE = 95;
+    const scale = (W / 2) / RANGE;
+    ctx.clearRect(0, 0, W, W);
+    ctx.save();
+    ctx.beginPath(); ctx.arc(cx, cy, W / 2 - 1, 0, Math.PI * 2); ctx.clip();
+    ctx.fillStyle = 'rgba(8,12,16,0.78)';
+    ctx.fillRect(0, 0, W, W);
+    ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+    for (const r of [0.33, 0.66, 0.99]) {
+      ctx.beginPath(); ctx.arc(cx, cy, (W / 2 - 1) * r, 0, Math.PI * 2); ctx.stroke();
+    }
+    const plot = (x, z) => [cx + (x - player.pos.x) * scale, cy + (z - player.pos.z) * scale];
+    if (barrels) for (const b of barrels) {
+      if (b.dead) continue;
+      const [x, y] = plot(b.x, b.z);
+      if (x < 0 || y < 0 || x > W || y > W) continue;
+      ctx.fillStyle = '#ff9a3c'; ctx.fillRect(x - 2, y - 2, 4, 4);
+    }
+    if (zombies) for (const z of zombies) {
+      if (!z.alive) continue;
+      const [x, y] = plot(z.pos.x, z.pos.z);
+      if (x < 0 || y < 0 || x > W || y > W) continue;
+      const boss = z.type === 'boss';
+      ctx.fillStyle = boss ? '#ff2a4a' : (z.aggro ? '#e5453c' : '#8a4a42');
+      ctx.beginPath(); ctx.arc(x, y, boss ? 5 : 2.6, 0, Math.PI * 2); ctx.fill();
+    }
+    const dx = -Math.sin(player.yaw), dz = -Math.cos(player.yaw);
+    ctx.translate(cx, cy);
+    ctx.rotate(Math.atan2(dx, -dz));
+    ctx.fillStyle = '#ffd24a';
+    ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(4.5, 5); ctx.lineTo(-4.5, 5); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(255,150,80,0.35)';
+    ctx.beginPath(); ctx.arc(cx, cy, W / 2 - 1, 0, Math.PI * 2); ctx.stroke();
+  }
   showGameOver() { this.el.gameover.classList.remove('hidden'); }
   hideGameOver() { this.el.gameover.classList.add('hidden'); }
 
@@ -105,8 +168,8 @@ export class UI {
   }
 
   setWeaponSlots(keys, current) {
-    const names = { pistol: 'M9', shotgun: '870', smg: 'MP5', rifle: 'AK' };
-    const order = ['pistol', 'shotgun', 'smg', 'rifle'];
+    const names = { pistol: 'M9', shotgun: '870', smg: 'MP5', rifle: 'AK', revolver: 'PYTHON', sniper: 'AWP', lmg: 'M249' };
+    const order = ['pistol', 'shotgun', 'smg', 'rifle', 'revolver', 'sniper', 'lmg'];
     this.el.weaponSlots.innerHTML = order.map((k, i) => {
       const has = keys.includes(k);
       const active = k === current;

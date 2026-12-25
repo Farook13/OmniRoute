@@ -269,6 +269,14 @@ export class AudioSystem {
     this._noise({ dur: 0.5, gain: 0.3, type: 'lowpass', freq: 800, freqEnd: 160, dest, when: 0.05 });
   }
 
+  scream(pos) {
+    if (!this.started) return;
+    const dest = this._panner(pos.x, pos.y, pos.z);
+    this._tone({ f0: 1380, f1: 610, dur: 0.85, gain: 0.15, type: 'sawtooth', dest });
+    this._tone({ f0: 2050, f1: 880, dur: 0.7, gain: 0.07, type: 'square', dest });
+    this._noise({ dur: 0.8, gain: 0.09, type: 'bandpass', freq: 3200, q: 2, dest, when: 0.02 });
+  }
+
   // ---------- ambient bed ----------
   _startAmbience() {
     // low wind bed

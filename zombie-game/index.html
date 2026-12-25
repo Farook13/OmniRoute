@@ -54,12 +54,22 @@
         <div class="stat-label">KILLS</div>
         <div class="stat-value" id="kills">0</div>
       </div>
+      <div class="stat-box">
+        <div class="stat-label">LEVEL</div>
+        <div class="stat-value" id="profile-level">1</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">SCRAP ◆</div>
+        <div class="stat-value" id="scrap">0</div>
+      </div>
     </div>
 
     <!-- top right: objectives -->
     <div id="top-right">
       <div class="objective" id="objective">Survive the night.</div>
       <div class="zombie-count" id="zombie-count"></div>
+      <div class="mission hidden" id="mission"></div>
+      <canvas id="minimap" width="150" height="150"></canvas>
     </div>
 
     <!-- kill feed -->
@@ -73,6 +83,7 @@
         <div id="health-num">100</div>
       </div>
       <div id="stamina-row"><div id="stamina-fill"></div></div>
+      <div id="xp-row"><div id="xp-fill"></div></div>
     </div>
 
     <!-- bottom right: weapon + ammo -->
@@ -201,6 +212,21 @@
     </div>
   </div>
 
+
+  <!-- ============ WORKSHOP ============ -->
+  <div id="workshop" class="overlay hidden">
+    <div class="panel settings-panel">
+      <h2>WORKSHOP</h2>
+      <div class="ws-head">SCRAP ◆ <b id="ws-scrap">0</b> &nbsp;·&nbsp; SKILL POINTS <b id="ws-points">0</b></div>
+      <div id="ws-list"></div>
+      <h3 class="ws-sub">SKILLS</h3>
+      <div id="ws-skills"></div>
+      <div class="menu-buttons">
+        <button id="btn-workshop-close" class="btn btn-primary">CLOSE</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ============ PAUSE ============ -->
   <div id="pause" class="overlay hidden">
     <div class="panel">
@@ -208,6 +234,7 @@
       <div class="menu-buttons">
         <button id="btn-resume" class="btn btn-primary">RESUME</button>
         <button id="btn-pause-settings" class="btn">⚙ &nbsp;SETTINGS</button>
+        <button id="btn-workshop" class="btn">⚒ &nbsp;WORKSHOP</button>
         <button id="btn-restart" class="btn">RESTART</button>
         <button id="btn-quit" class="btn">MAIN MENU</button>
       </div>

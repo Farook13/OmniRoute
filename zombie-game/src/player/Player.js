@@ -18,7 +18,7 @@ export class Player {
     this.pitch = 0;
 
     this.alive = true;
-    this.health = PLAYER.maxHealth;
+    this.health = this.maxHealth || PLAYER.maxHealth;
     this.stamina = PLAYER.staminaMax;
     this.lastDamageTime = -99;
 
@@ -43,6 +43,11 @@ export class Player {
     this.shake = 0;
     this.trauma = 0;
     this.fovCurrent = PLAYER.fov;
+    this.maxHealth = PLAYER.maxHealth;   // skill-scaled (Profile survival)
+    this.regenRateMul = 1;
+    this.baseFov = PLAYER.fov;           // settings-driven hip FOV
+    this.adsFovTarget = PLAYER.adsFov;   // per-weapon ADS zoom
+    this._screamT = 0;                   // screamer disorientation timer
     this.landImpact = 0;
     this.hurtTilt = 0;
 
@@ -71,7 +76,7 @@ export class Player {
     this.yaw = Math.PI;
     this.pitch = 0;
     this.alive = true;
-    this.health = PLAYER.maxHealth;
+    this.health = this.maxHealth || PLAYER.maxHealth;
     this.stamina = PLAYER.staminaMax;
     this.lastDamageTime = -99;
     this.recoilPitch = this.recoilYaw = 0;
@@ -104,7 +109,7 @@ export class Player {
       this.keys.add(k);
       if (k === 'KeyR' && this.onReload) this.onReload();
       if (k === 'KeyF' && this.onMelee) this.onMelee();
-      if (['Digit1', 'Digit2', 'Digit3', 'Digit4'].includes(k) && this.onWeaponSlot) {
+      if (/^Digit[1-7]$/.test(k) && this.onWeaponSlot) {
         this.onWeaponSlot(Number(k.slice(5)));
       }
       if (k === 'ControlLeft' || k === 'KeyC') this.crouch = true;
@@ -120,7 +125,7 @@ export class Player {
       const locked = !!document.pointerLockElement;
       if (!this.inputEnabled) return;
       if (!locked && !this.freeLook) return;
-      const sens = 0.0021 * (this.sensMul || 1);
+      const sens = 0.0021 * (this.sensMul || 1) * (this._screamT > 0 ? 0.5 : 1);
       const adsMul = this.ads ? 0.62 : 1;
       this.yaw -= e.movementX * sens * adsMul;
       this.pitch -= e.movementY * sens * adsMul * (this.invertY ? -1 : 1);
@@ -186,7 +191,7 @@ export class Player {
   }
 
   heal(amount) {
-    this.health = Math.min(PLAYER.maxHealth, this.health + amount);
+    this.health = Math.min(this.maxHealth || PLAYER.maxHealth, this.health + amount);
   }
 
   // ----------------------------------------------------------
@@ -201,6 +206,7 @@ export class Player {
 
     const now = performance.now() / 1000;
     this._jumpBufferT = Math.max(0, (this._jumpBufferT || 0) - Math.min(dt, 0.05));
+    if (this._screamT > 0) this._screamT = Math.max(0, this._screamT - dt);
     if (this.grounded) this._lastGroundT = now;
 
     // ---------- wish direction ----------
@@ -297,8 +303,8 @@ export class Player {
     }
 
     // ---------- health regen ----------
-    if (now - this.lastDamageTime > PLAYER.regenDelay && this.health < PLAYER.maxHealth) {
-      this.health = Math.min(PLAYER.maxHealth, this.health + PLAYER.regenRate * dt);
+    if (now - this.lastDamageTime > PLAYER.regenDelay && this.health < (this.maxHealth || PLAYER.maxHealth)) {
+      this.health = Math.min(this.maxHealth || PLAYER.maxHealth, this.health + PLAYER.regenRate * (this.regenRateMul || 1) * dt);
     }
 
     // ---------- decay camera effects ----------
@@ -350,7 +356,7 @@ export class Player {
     cam.rotation.z = this.hurtTilt + Math.cos(this.bobPhase) * 0.006 * this.bobAmount;
 
     // FOV: sprint & ADS
-    const targetFov = this.ads ? PLAYER.adsFov : (this.sprinting ? PLAYER.fov + 6 : PLAYER.fov);
+    const targetFov = this.ads ? (this.adsFovTarget || PLAYER.adsFov) : (this.sprinting ? (this.baseFov || PLAYER.fov) + 6 : (this.baseFov || PLAYER.fov));
     this.fovCurrent = THREE.MathUtils.lerp(this.fovCurrent, targetFov, Math.min(1, dt * 10));
     if (Math.abs(cam.fov - this.fovCurrent) > 0.01) {
       cam.fov = this.fovCurrent;

@@ -2,7 +2,7 @@
 // NIGHTFALL — weapons: viewmodels, firing, reload, melee
 // ============================================================
 import * as THREE from 'three';
-import { WEAPONS } from '../config.js';
+import { WEAPONS, PLAYER } from '../config.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -60,6 +60,42 @@ function buildViewModel(key) {
     g.add(box(0.012, 0.03, 0.02, steel, 0, 0.075, -0.36));         // sight
     g.add(box(0.06, 0.02, 0.02, steel, 0, 0.07, -0.02));           // rear sight
     g.userData.muzzle = V(0, 0.03, -0.41);
+  } else if (key === 'revolver') {
+    g.add(box(0.055, 0.06, 0.34, steel, 0, 0.035, -0.14));
+    g.add(box(0.04, 0.04, 0.2, dark, 0, 0.02, -0.32));
+    const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.07, 12), steel);
+    cyl.rotation.z = Math.PI / 2; cyl.position.set(0, 0.0, -0.16); g.add(cyl);
+    const grip = box(0.06, 0.16, 0.085, wood, 0, -0.09, -0.02); grip.rotation.x = 0.35; g.add(grip);
+    g.add(box(0.012, 0.03, 0.02, steel, 0, 0.07, -0.4));
+    g.userData.muzzle = V(0, 0.02, -0.44);
+  } else if (key === 'sniper') {
+    g.add(box(0.06, 0.075, 0.5, polymer, 0, 0.02, -0.12));
+    g.add(box(0.05, 0.06, 0.34, dark, 0, 0.01, 0.16));
+    g.add(box(0.028, 0.028, 0.52, steel, 0, 0.035, -0.58));
+    g.add(box(0.04, 0.04, 0.08, dark, 0, 0.035, -0.86));
+    const smag = box(0.045, 0.11, 0.08, dark, 0, -0.08, -0.18); smag.rotation.x = 0.08; g.add(smag);
+    g.add(box(0.05, 0.035, 0.07, dark, 0, -0.045, 0.05));
+    g.add(box(0.04, 0.025, 0.16, dark, 0, 0.08, -0.14));
+    const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.24, 12), dark);
+    scope.rotation.x = Math.PI / 2; scope.position.set(0, 0.115, -0.16); g.add(scope);
+    const lensMat = new THREE.MeshStandardMaterial({ color: 0x2a4a6a, roughness: 0.12, metalness: 0.9, emissive: 0x1a3048, emissiveIntensity: 1.4 });
+    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.012, 12), lensMat);
+    lens.rotation.x = Math.PI / 2; lens.position.set(0, 0.115, -0.285); g.add(lens);
+    const b1 = box(0.014, 0.16, 0.014, dark, -0.045, -0.07, -0.62); b1.rotation.z = 0.35; g.add(b1);
+    const b2 = box(0.014, 0.16, 0.014, dark, 0.045, -0.07, -0.62); b2.rotation.z = -0.35; g.add(b2);
+    g.userData.muzzle = V(0, 0.035, -0.92);
+  } else if (key === 'lmg') {
+    g.add(box(0.085, 0.1, 0.52, polymer, 0, 0.02, -0.12));
+    g.add(box(0.09, 0.03, 0.3, dark, 0, 0.08, -0.2));
+    g.add(box(0.07, 0.07, 0.3, dark, 0, 0.015, -0.5));
+    g.add(box(0.035, 0.035, 0.2, steel, 0, 0.03, -0.72));
+    g.add(box(0.012, 0.05, 0.02, steel, 0, 0.085, -0.78));
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.075, 16), dark);
+    drum.rotation.z = Math.PI / 2; drum.position.set(0, -0.09, -0.18); g.add(drum);
+    const grip = box(0.055, 0.12, 0.07, polymer, 0, -0.09, 0.08); grip.rotation.x = 0.3; g.add(grip);
+    g.add(box(0.065, 0.08, 0.16, polymer, 0, 0.01, 0.2));
+    g.add(box(0.05, 0.02, 0.22, dark, 0, 0.105, -0.1));
+    g.userData.muzzle = V(0, 0.03, -0.84);
   } else { // rifle — modern tan carbine (SCAR-style reference)
     const tan = metal(0x8f7a5a, 0.6, 0.35);        // FDE receiver + handguard
     const black = metal(0x17181b, 0.55, 0.6);
@@ -121,6 +157,7 @@ export class WeaponSystem {
 
     this.state = {};   // key -> { mag, reserve }
     this.unlocked = new Set(['pistol', 'smg']);
+    if (this.profile) for (const k of (this.profile.data.ownedWeapons || [])) this.unlocked.add(k);
     this.current = 'pistol';
     this.cooldown = 0;
     this.reloading = false;
@@ -132,10 +169,11 @@ export class WeaponSystem {
     this.stats = { shots: 0, hits: 0, kills: 0, headshots: 0 };
 
     this.onHit = null;          // (zombie, headshot, killed) => score events
+    this.profile = null;        // set by main: upgrades + skill multipliers
     this.onAmmoChanged = null;
 
     for (const key of Object.keys(WEAPONS)) {
-      this.state[key] = { mag: WEAPONS[key].mag, reserve: WEAPONS[key].reserve };
+      this.state[key] = { mag: this.effMag(key), reserve: WEAPONS[key].reserve };
     }
 
     // viewmodel root attached to camera
@@ -211,9 +249,10 @@ export class WeaponSystem {
 
   reset() {
     for (const key of Object.keys(WEAPONS)) {
-      this.state[key] = { mag: WEAPONS[key].mag, reserve: WEAPONS[key].reserve };
+      this.state[key] = { mag: this.effMag(key), reserve: WEAPONS[key].reserve };
     }
     this.unlocked = new Set(['pistol', 'smg']);
+    if (this.profile) for (const k of (this.profile.data.ownedWeapons || [])) this.unlocked.add(k);
     this.current = 'pistol';
     this.cooldown = 0;
     this.reloading = false;
@@ -226,12 +265,18 @@ export class WeaponSystem {
   get def() { return WEAPONS[this.current]; }
   get ammo() { return this.state[this.current]; }
 
+  // ---- upgrade-aware stats (Profile) ----
+  upgLv(key, stat) { return this.profile ? this.profile.upg(key)[stat] : 0; }
+  effMag(key) { return Math.round(WEAPONS[key].mag * (1 + 0.22 * this.upgLv(key, 'mag'))); }
+  effDamageMul(key) { return (1 + 0.12 * this.upgLv(key, 'dmg')) * (this.profile ? this.profile.dmgMul() : 1); }
+  effReload(key) { return WEAPONS[key].reload * (1 - 0.09 * this.upgLv(key, 'rel')); }
+
   unlock(key) {
     if (!WEAPONS[key] || this.unlocked.has(key)) return false;
     this.unlocked.add(key);
     const st = this.state[key];
     st.reserve = WEAPONS[key].reserve;
-    st.mag = WEAPONS[key].mag;
+    st.mag = this.effMag(key);
     this.switchTo(key);
     if (this.onAmmoChanged) this.onAmmoChanged();
     return true;
@@ -258,6 +303,7 @@ export class WeaponSystem {
     this.cooldown = 0.25;
     this.triggerReady = false;
     this.kick = 0.5;
+    if (this.player) this.player.adsFovTarget = WEAPONS[key].adsFov || PLAYER.adsFov;
     this._refreshVisibility();
     if (this.audio) this.audio.reload('bolt');
     if (this.onAmmoChanged) this.onAmmoChanged();
@@ -391,7 +437,7 @@ export class WeaponSystem {
 
       if (hitZombie && hitZombie.alive) {
         // damage with falloff
-        let dmg = w.damage;
+        let dmg = w.damage * this.effDamageMul(this.current);
         if (dist > w.falloffStart) {
           const k = Math.min(1, (dist - w.falloffStart) / (w.falloffEnd - w.falloffStart));
           dmg *= 1 - k * 0.55;
@@ -461,10 +507,10 @@ export class WeaponSystem {
   startReload() {
     const w = this.def;
     const ammo = this.ammo;
-    if (this.reloading || ammo.mag >= w.mag || ammo.reserve <= 0) return;
+    if (this.reloading || ammo.mag >= this.effMag(this.current) || ammo.reserve <= 0) return;
     this.reloading = true;
-    this.reloadTotal = w.reload;
-    this.reloadT = w.reload;
+    this.reloadTotal = this.effReload(this.current);
+    this.reloadT = this.effReload(this.current);
     if (this.audio) this.audio.reload('out');
     this._reloadStage = 0;
     if (this.onAmmoChanged) this.onAmmoChanged();
@@ -512,7 +558,7 @@ export class WeaponSystem {
       if (this.reloadT <= 0) {
         const w = this.def;
         const ammo = this.ammo;
-        const need = w.mag - ammo.mag;
+        const need = this.effMag(this.current) - ammo.mag;
         const take = Math.min(need, ammo.reserve);
         ammo.mag += take;
         ammo.reserve -= take;

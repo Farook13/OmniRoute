@@ -29,6 +29,7 @@ export class WaveDirector {
     this.objectiveText = 'Survive the night.';
 
     this._clearedRewards = new Set();
+    this._bossWaves = new Set();
   }
 
   reset() {
@@ -40,6 +41,7 @@ export class WaveDirector {
     this.comboT = 0;
     this.score = 0;
     this._clearedRewards = new Set();
+    this._bossWaves = new Set();
     this.objectiveText = 'Survive the night.';
   }
 
@@ -107,13 +109,30 @@ export class WaveDirector {
     // composition
     const w = this.wave;
     let type = 'walker';
-    const bruteN = WAVES.bruteCount(w);
-    const aliveBrutes = this.zombies.zombies.filter(z => z.type === 'brute' && z.alive).length;
-    const r = Math.random();
-    if (bruteN > 0 && aliveBrutes < bruteN && Math.random() < 0.18) {
-      type = 'brute';
-    } else if (w >= WAVES.runnerFromWave && r < WAVES.runnerRatio(w)) {
-      type = 'runner';
+    const countType = (t) => this.zombies.zombies.filter(z => z.type === t && z.alive).length;
+    // boss every 5th wave (one per boss wave)
+    if (w >= 5 && w % 5 === 0 && !this._bossWaves.has(w) && countType('boss') === 0) {
+      type = 'boss';
+      this._bossWaves.add(w);
+    }
+    // special infected: [minWave, type, chance, maxAlive]
+    if (type === 'walker') {
+      const specials = [
+        [3, 'crawler', 0.16, 3], [4, 'toxic', 0.10, 2], [5, 'exploder', 0.10, 2],
+        [6, 'screamer', 0.06, 1], [7, 'armored', 0.10, 3],
+      ];
+      for (const [minW, t, p, cap] of specials) {
+        if (w >= minW && countType(t) < cap && Math.random() < p) { type = t; break; }
+      }
+    }
+    if (type === 'walker') {
+      const bruteN = WAVES.bruteCount(w);
+      const r = Math.random();
+      if (bruteN > 0 && countType('brute') < bruteN && Math.random() < 0.18) {
+        type = 'brute';
+      } else if (w >= WAVES.runnerFromWave && r < WAVES.runnerRatio(w)) {
+        type = 'runner';
+      }
     }
 
     // pick a spawn point far from player

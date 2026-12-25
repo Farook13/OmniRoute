@@ -692,3 +692,21 @@ html, body {
   .set-row { grid-template-columns: 118px 1fr 46px; }
   .set-row span { font-size: 12px; }
 }
+
+/* ===== Progression HUD + minimap + workshop ===== */
+#xp-row { height: 6px; background: rgba(255,255,255,0.12); border-radius: 3px; margin-top: 6px; overflow: hidden; }
+#xp-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #37c8e8, #7df0ff); transition: width 0.3s; }
+#minimap { margin-top: 10px; width: 150px; height: 150px; border-radius: 50%; border: 1px solid rgba(255,150,80,0.4); }
+.mission { color: #ffd24a; font-size: 13px; letter-spacing: 1px; margin-top: 6px; text-shadow: 0 1px 3px #000; }
+.ws-head { text-align: center; color: #ffb46a; letter-spacing: 2px; margin-bottom: 8px; }
+.ws-sub { color: #ff8a4a; letter-spacing: 4px; font-size: 15px; margin: 16px 0 6px; border-bottom: 1px solid rgba(255,150,90,0.25); padding-bottom: 5px; }
+.ws-row { display: flex; align-items: center; gap: 8px; padding: 7px 2px; border-bottom: 1px solid rgba(255,255,255,0.06); flex-wrap: wrap; }
+.ws-name { width: 150px; color: #e8edf2; font-weight: 600; letter-spacing: 1px; }
+.ws-lv { color: #9fb4c8; font-size: 13px; min-width: 92px; }
+.ws-btn { background: #232a33; color: #ffb46a; border: 1px solid #4a5563; border-radius: 5px; padding: 6px 10px; font-size: 13px; cursor: pointer; }
+.ws-btn:hover:not(:disabled) { background: #e05a2a; color: #fff; }
+.ws-btn:disabled { opacity: 0.38; cursor: default; }
+@media (max-width: 640px) {
+  #minimap { width: 104px; height: 104px; }
+  .ws-name { width: 110px; }
+}

@@ -731,7 +731,7 @@ export function enhanceWithHD(tex, name) {
   if (!tex || typeof window === 'undefined' || typeof Image === 'undefined') return tex;
   const bases = ['assets/hd/', './assets/hd/', 'hd/', './hd/'];
   const urls = [];
-  for (const b of bases) urls.push(b + name + '.jpg', b + name + '.png');
+  for (const b of bases) urls.push(b + name + '.png', b + name + '.jpg');
   let i = 0;
   const loader = new THREE.TextureLoader();
   const tryNext = () => {

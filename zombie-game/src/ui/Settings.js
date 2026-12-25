@@ -112,6 +112,7 @@ export function applySettings(ctx, s) {
     camera.fov = s.fov;
     camera.updateProjectionMatrix();
   }
+  if (player) player.baseFov = s.fov;
 
   // --- controls / physics ---
   if (player) {

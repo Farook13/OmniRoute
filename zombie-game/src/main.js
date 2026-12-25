@@ -2,7 +2,7 @@
 // NIGHTFALL — main bootstrap & game loop
 // ============================================================
 import * as THREE from 'three';
-import { PLAYER, SCORE } from './config.js';
+import { PLAYER, SCORE, WEAPONS } from './config.js';
 import { World } from './world/World.js';
 import { AudioSystem } from './audio/AudioSystem.js';
 import { Effects } from './fx/Effects.js';
@@ -13,6 +13,7 @@ import { WaveDirector } from './systems/WaveDirector.js';
 import { Pickups } from './systems/Pickups.js';
 import { UI } from './ui/UI.js';
 import { initSettings } from './ui/Settings.js';
+import { Profile, UPGRADE_MAX, SKILL_MAX } from './systems/Profile.js';
 import { TouchControls } from './input/TouchControls.js';
 import { Rain } from './fx/Weather.js';
 import { Environment } from './fx/Environment.js';
@@ -52,6 +53,8 @@ scene.add(camera); // required so the viewmodel (camera child) renders
 
 const ui = new UI();
 const audio = new AudioSystem();
+const profile = new Profile();
+let frameNo = 0;
 
 // -----------------------------------------------------------
 // staged boot so the loading bar can breathe
@@ -203,6 +206,78 @@ function resetSession() {
   syncWeaponUI();
 }
 
+
+function applySkills() {
+  if (!_player) return;
+  _player.maxHealth = PLAYER.maxHealth + profile.maxHealthBonus();
+  _player.regenRateMul = profile.regenMul();
+  if (_player.health > _player.maxHealth) _player.health = _player.maxHealth;
+}
+
+function renderWorkshop() {
+  document.getElementById('ws-scrap').textContent = profile.scrap.toLocaleString();
+  document.getElementById('ws-points').textContent = profile.skillPoints;
+  let html = '';
+  for (const key of Object.keys(WEAPONS)) {
+    const wd = WEAPONS[key];
+    const owned = _weapons.unlocked.has(key);
+    html += `<div class="ws-row"><span class="ws-name">${wd.name}</span>`;
+    if (!owned) {
+      const price = profile.weaponPrice(key);
+      html += `<span class="ws-lv">LOCKED</span><button class="ws-btn" data-act="buy" data-key="${key}" ${profile.scrap < price ? 'disabled' : ''}>BUY ◆${price}</button>`;
+    } else {
+      const u = profile.upg(key);
+      for (const [stat, label] of [['dmg', 'DMG'], ['mag', 'MAG'], ['rel', 'RELOAD']]) {
+        const cost = profile.upgradeCost(key, stat);
+        html += `<span class="ws-lv">${label} ${u[stat]}/${UPGRADE_MAX}</span>` +
+          (cost === null
+            ? `<button class="ws-btn" disabled>MAX</button>`
+            : `<button class="ws-btn" data-act="upg" data-key="${key}" data-stat="${stat}" ${profile.scrap < cost ? 'disabled' : ''}>◆${cost}</button>`);
+      }
+    }
+    html += '</div>';
+  }
+  document.getElementById('ws-list').innerHTML = html;
+  const tracks = [
+    ['combat', 'COMBAT', '+5% weapon damage / level'],
+    ['survival', 'SURVIVAL', '+15 max health, faster regen / level'],
+    ['scavenge', 'SCAVENGE', '+20% scrap from kills / level'],
+  ];
+  let sh = '';
+  for (const [track, label, desc] of tracks) {
+    const lv = profile.skills[track];
+    sh += `<div class="ws-row"><span class="ws-name">${label}</span><span class="ws-lv">LV ${lv}/${SKILL_MAX} · ${desc}</span>` +
+      (lv >= SKILL_MAX ? `<button class="ws-btn" disabled>MAX</button>` :
+        `<button class="ws-btn" data-act="skill" data-key="${track}" ${profile.skillPoints < 1 ? 'disabled' : ''}>UPGRADE (1 PT)</button>`) + '</div>';
+  }
+  document.getElementById('ws-skills').innerHTML = sh;
+}
+
+function workshopAction(act, key, stat) {
+  if (act === 'buy') {
+    const price = profile.weaponPrice(key);
+    if (profile.scrap < price) return;
+    profile.data.scrap -= price;
+    if (!profile.data.ownedWeapons.includes(key)) profile.data.ownedWeapons.push(key);
+    profile.save();
+    _weapons.unlock(key);
+    syncWeaponUI();
+  } else if (act === 'upg') {
+    if (!profile.buyUpgrade(key, stat)) return;
+    if (stat === 'mag') {
+      const st = _weapons.state[key];
+      if (st) st.mag = Math.min(_weapons.effMag(key), st.mag + Math.round(WEAPONS[key].mag * 0.22));
+    }
+    syncWeaponUI();
+  } else if (act === 'skill') {
+    if (!profile.buySkill(key)) return;
+    applySkills();
+    ui.setHealth(_player.health, _player.maxHealth);
+  }
+  renderWorkshop();
+  ui.setProfile(profile);
+}
+
 function syncWeaponUI() {
   const w = weapons();
   ui.setAmmo(w.ammo.mag, w.ammo.reserve, w.def.name);
@@ -216,6 +291,10 @@ function syncWeaponUI() {
 function wireCallbacks() {
   const p = player();
   const w = weapons();
+  w.profile = profile;
+  applySkills();
+  ui.setProfile(profile);
+  ui.setMission(profile.missionLabel());
 
   // ---- input actions → weapon system ----
   p.onFirePressed = () => w.pressTrigger();
@@ -245,6 +324,19 @@ function wireCallbacks() {
     ui.hitmarker(headshot);
     if (killed) {
       const gained = waves().onKill(headshot, zombie.pos);
+      const award = profile.awardKill(zombie.type, headshot);
+      const missionReward = profile.missionEvent('kill', zombie.type, headshot);
+      if (missionReward > 0) {
+        ui.killfeed(`MISSION COMPLETE +${missionReward} SCRAP`, false);
+        audio.pickup();
+      }
+      if (award.levelUps > 0) {
+        ui.killfeed(`LEVEL ${profile.level} — SKILL POINT EARNED`, true);
+        audio.waveClear();
+        p.heal(40);
+      }
+      ui.setProfile(profile);
+      ui.setMission(profile.missionLabel());
       ui.setScore(waves().score);
       ui.setKills(w.stats.kills);
       ui.killfeed(
@@ -258,9 +350,15 @@ function wireCallbacks() {
   waves().onWaveStart = (n) => {
     ui.waveBanner(n, n === 1 ? 'They are coming' : 'Hold the line');
     ui.setScore(waves().score);
+    profile.noteWave(n);
+    const mw = profile.missionWave(n);
+    if (mw > 0) { ui.killfeed(`MISSION COMPLETE +${mw} SCRAP`, false); audio.pickup(); }
+    ui.setMission(profile.missionLabel());
+    ui.setProfile(profile);
   };
 
   waves().onWaveCleared = (n, rewards) => {
+    profile.noteWave(n);
     ui.killfeed(`WAVE ${n} CLEARED  +${SCORE.waveClear}`, false);
     ui.setScore(waves().score);
     for (const r of rewards) ui.killfeed(r, false);
@@ -414,6 +512,13 @@ document.getElementById('btn-quit').addEventListener('click', quitToMenu);
 document.getElementById('btn-go-menu').addEventListener('click', quitToMenu);
 document.getElementById('btn-how').addEventListener('click', () => ui.showControls());
 document.getElementById('btn-controls-close').addEventListener('click', () => ui.hideControls());
+document.getElementById('btn-workshop').addEventListener('click', () => { renderWorkshop(); ui.showWorkshop(); });
+document.getElementById('btn-workshop-close').addEventListener('click', () => ui.hideWorkshop());
+document.getElementById('workshop').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-act]');
+  if (!b || b.disabled) return;
+  workshopAction(b.dataset.act, b.dataset.key, b.dataset.stat);
+});
 
 // difficulty selector
 document.querySelectorAll('.btn-diff').forEach(btn => {
@@ -554,6 +659,10 @@ function frame() {
     ui.setObjective(wav.objectiveText);
     ui.setZombieCount(z.aliveCount() + wav.toSpawn);
     ui.setADS(p.ads);
+    if ((frameNo++ & 7) === 0) {
+      ui.drawMinimap(_player, _zombies.zombies, _world._exp ? _world._exp.barrels : null);
+      ui.setProfile(profile);
+    }
     syncWeaponUICheap();
 
     // reload prompt
@@ -633,6 +742,7 @@ window.__nightfall = {
   get env() { return _env; },
   get world() { return _world; },
   get pickups() { return _pickups; },
+  get profile() { return profile; },
 };
 
 frame();

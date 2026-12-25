@@ -1,41 +1,59 @@
 // ============================================================
-// NIGHTFALL — VFX: particles, tracers, decals, muzzle flash
+// NIGHTFALL — VFX: dual-pool particles, tracers, decals, muzzle flash
+// Two single-draw-call pools share one sim:
+//   · normal  — blood, dust, smoke (alpha-blended)
+//   · additive — sparks, embers, rain splashes, glow bits
+// A rate-based emitter list feeds campfire/barrel fire every frame.
 // ============================================================
 import * as THREE from 'three';
 import { bloodDecal, bulletHole, glowSprite } from '../world/textures.js';
 
-const MAX_PARTICLES = 900;
+const POOL = {
+  normal: { max: 900, blending: THREE.NormalBlending },
+  additive: { max: 500, blending: THREE.AdditiveBlending },
+};
 
 export class Effects {
   constructor(scene) {
     this.scene = scene;
-    this._initParticles();
+    this.pools = {
+      normal: this._makePool(POOL.normal),
+      additive: this._makePool(POOL.additive),
+    };
     this._initTracers();
     this._initDecals();
     this._initMuzzle();
+    this.emitters = [];
+    this._emitT = 0;
   }
 
-  // ---------------- particles (single draw call) ----------------
-  _initParticles() {
+  // ---------------- particle pools (one draw call each) ----------------
+  _makePool(cfg) {
+    const max = cfg.max;
     const geo = new THREE.BufferGeometry();
-    this.pPos = new Float32Array(MAX_PARTICLES * 3);
-    this.pCol = new Float32Array(MAX_PARTICLES * 3);
-    this.pSize = new Float32Array(MAX_PARTICLES);
-    this.pVel = new Float32Array(MAX_PARTICLES * 3);
-    this.pLife = new Float32Array(MAX_PARTICLES);
-    this.pMaxLife = new Float32Array(MAX_PARTICLES);
-    this.pGravity = new Float32Array(MAX_PARTICLES);
-    this.pCount = 0;
-
-    geo.setAttribute('position', new THREE.BufferAttribute(this.pPos, 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(this.pCol, 3));
-    geo.setAttribute('aSize', new THREE.BufferAttribute(this.pSize, 1));
-    geo.setAttribute('aAlpha', new THREE.BufferAttribute(new Float32Array(MAX_PARTICLES), 1));
+    const pool = {
+      max,
+      pos: new Float32Array(max * 3),
+      col: new Float32Array(max * 3),
+      size: new Float32Array(max),
+      vel: new Float32Array(max * 3),
+      life: new Float32Array(max),
+      maxLife: new Float32Array(max),
+      grav: new Float32Array(max),
+      alpha0: new Float32Array(max),
+      count: 0,
+    };
+    geo.setAttribute('position', new THREE.BufferAttribute(pool.pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(pool.col, 3));
+    geo.setAttribute('aSize', new THREE.BufferAttribute(pool.size, 1));
+    const alpha = new Float32Array(max);
+    geo.setAttribute('aAlpha', new THREE.BufferAttribute(alpha, 1));
+    pool.alpha = alpha;
 
     const mat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      blending: THREE.NormalBlending,
+      blending: cfg.blending,
       vertexShader: /* glsl */`
         attribute float aSize;
         attribute float aAlpha;
@@ -61,32 +79,104 @@ export class Effects {
       vertexColors: true,
     });
 
-    this.points = new THREE.Points(geo, mat);
-    this.points.frustumCulled = false;
-    this.scene.add(this.points);
-    this.pGeo = geo;
-    this.pAlpha = geo.attributes.aAlpha.array;
+    pool.points = new THREE.Points(geo, mat);
+    pool.points.frustumCulled = false;
+    pool.geo = geo;
+    this.scene.add(pool.points);
 
-    // pre-place all particles far away / dead
-    for (let i = 0; i < MAX_PARTICLES; i++) {
-      this.pPos[i * 3 + 1] = -999;
-      this.pLife[i] = 0;
+    for (let i = 0; i < max; i++) pool.pos[i * 3 + 1] = -999;
+    return pool;
+  }
+
+  _emit(pool, x, y, z, vx, vy, vz, r, g, b, size, life, gravity, alpha0 = 1) {
+    if (pool.count >= pool.max) return;
+    const i = pool.count++;
+    pool.pos[i * 3] = x; pool.pos[i * 3 + 1] = y; pool.pos[i * 3 + 2] = z;
+    pool.vel[i * 3] = vx; pool.vel[i * 3 + 1] = vy; pool.vel[i * 3 + 2] = vz;
+    pool.col[i * 3] = r; pool.col[i * 3 + 1] = g; pool.col[i * 3 + 2] = b;
+    pool.size[i] = size;
+    pool.life[i] = life;
+    pool.maxLife[i] = life;
+    pool.grav[i] = gravity;
+    pool.alpha0[i] = alpha0;
+    pool.alpha[i] = alpha0;
+  }
+
+  _updatePool(pool, dt) {
+    let n = pool.count;
+    for (let i = 0; i < n; i++) {
+      pool.life[i] -= dt;
+      if (pool.life[i] <= 0) {
+        n--;
+        if (i !== n) {
+          for (let k = 0; k < 3; k++) {
+            pool.pos[i * 3 + k] = pool.pos[n * 3 + k];
+            pool.vel[i * 3 + k] = pool.vel[n * 3 + k];
+            pool.col[i * 3 + k] = pool.col[n * 3 + k];
+          }
+          pool.size[i] = pool.size[n];
+          pool.life[i] = pool.life[n];
+          pool.maxLife[i] = pool.maxLife[n];
+          pool.grav[i] = pool.grav[n];
+          pool.alpha0[i] = pool.alpha0[n];
+          i--;
+        }
+        continue;
+      }
+      pool.vel[i * 3 + 1] -= pool.grav[i] * dt;
+      pool.pos[i * 3] += pool.vel[i * 3] * dt;
+      pool.pos[i * 3 + 1] += pool.vel[i * 3 + 1] * dt;
+      pool.pos[i * 3 + 2] += pool.vel[i * 3 + 2] * dt;
+      if (pool.pos[i * 3 + 1] < 0.03 && pool.vel[i * 3 + 1] < 0) {
+        pool.life[i] = Math.min(pool.life[i], 0.15);
+      }
+      pool.alpha[i] = pool.alpha0[i] * Math.min(1, pool.life[i] / (pool.maxLife[i] * 0.4));
+    }
+    pool.count = n;
+    pool.geo.attributes.position.needsUpdate = true;
+    pool.geo.attributes.color.needsUpdate = true;
+    pool.geo.attributes.aSize.needsUpdate = true;
+    pool.geo.attributes.aAlpha.needsUpdate = true;
+    pool.geo.setDrawRange(0, n);
+  }
+
+  // ---------------- ambient fire emitters ----------------
+  // list: [{ x, y, z, kind: 'campfire' | 'barrel' }]
+  setEmitters(list) {
+    this.emitters = list || [];
+  }
+
+  _runEmitters(dt) {
+    if (!this.emitters.length) return;
+    this._emitT += dt;
+    // fixed step keeps spawn rates stable across frame rates
+    const step = 1 / 20;
+    while (this._emitT >= step) {
+      this._emitT -= step;
+      for (const e of this.emitters) {
+        const fire = e.kind === 'campfire';
+        const emberChance = fire ? 0.8 : 0.35;
+        if (Math.random() < emberChance) {
+          const r = fire ? 0.35 : 0.22;
+          this.spawnEmber(
+            e.x + (Math.random() - 0.5) * r,
+            e.y,
+            e.z + (Math.random() - 0.5) * r,
+            fire ? 1.5 : 1.0
+          );
+        }
+        if (Math.random() < (fire ? 0.18 : 0.07)) {
+          this.spawnSmoke(
+            e.x + (Math.random() - 0.5) * 0.3,
+            e.y + 0.3,
+            e.z + (Math.random() - 0.5) * 0.3
+          );
+        }
+      }
     }
   }
 
-  _emit(x, y, z, vx, vy, vz, r, g, b, size, life, gravity) {
-    if (this.pCount >= MAX_PARTICLES) return;
-    const i = this.pCount++;
-    this.pPos[i * 3] = x; this.pPos[i * 3 + 1] = y; this.pPos[i * 3 + 2] = z;
-    this.pVel[i * 3] = vx; this.pVel[i * 3 + 1] = vy; this.pVel[i * 3 + 2] = vz;
-    this.pCol[i * 3] = r; this.pCol[i * 3 + 1] = g; this.pCol[i * 3 + 2] = b;
-    this.pSize[i] = size;
-    this.pLife[i] = life;
-    this.pMaxLife[i] = life;
-    this.pGravity[i] = gravity;
-    this.pAlpha[i] = 1;
-  }
-
+  // ---------------- spawn recipes ----------------
   spawnBlood(pos, dir, count = 12) {
     for (let i = 0; i < count; i++) {
       const spread = 2.4;
@@ -94,7 +184,7 @@ export class Effects {
       const vy = dir.y * 2 + Math.random() * 2.6 + 0.6;
       const vz = dir.z * (2 + Math.random() * 3) + (Math.random() - 0.5) * spread;
       const dark = 0.5 + Math.random() * 0.5;
-      this._emit(
+      this._emit(this.pools.normal,
         pos.x + (Math.random() - 0.5) * 0.3,
         pos.y + (Math.random() - 0.5) * 0.3,
         pos.z + (Math.random() - 0.5) * 0.3,
@@ -105,7 +195,6 @@ export class Effects {
         9
       );
     }
-    // occasional ground pool
     if (Math.random() < 0.5) {
       this.addDecal(
         new THREE.Vector3(pos.x + (Math.random() - 0.5) * 1.2, 0.02, pos.z + (Math.random() - 0.5) * 1.2),
@@ -117,7 +206,7 @@ export class Effects {
 
   spawnSparks(pos, normal, count = 6) {
     for (let i = 0; i < count; i++) {
-      this._emit(
+      this._emit(this.pools.additive,
         pos.x, pos.y, pos.z,
         normal.x * 2 + (Math.random() - 0.5) * 3,
         normal.y * 2 + Math.random() * 2.5,
@@ -132,7 +221,7 @@ export class Effects {
 
   spawnDust(pos, count = 8, color = [0.35, 0.34, 0.32]) {
     for (let i = 0; i < count; i++) {
-      this._emit(
+      this._emit(this.pools.normal,
         pos.x + (Math.random() - 0.5) * 0.6,
         pos.y + Math.random() * 0.5,
         pos.z + (Math.random() - 0.5) * 0.6,
@@ -147,43 +236,56 @@ export class Effects {
     }
   }
 
+  // rising heat shimmer + smoke from fires
+  spawnSmoke(x, y, z) {
+    this._emit(this.pools.normal,
+      x, y, z,
+      (Math.random() - 0.5) * 0.35,
+      0.55 + Math.random() * 0.5,
+      (Math.random() - 0.5) * 0.35,
+      0.22 + Math.random() * 0.08,
+      0.22 + Math.random() * 0.08,
+      0.24 + Math.random() * 0.08,
+      0.5 + Math.random() * 0.45,
+      1.5 + Math.random() * 0.9,
+      -0.35,               // buoyant — smoke climbs
+      0.34
+    );
+  }
+
+  // glowing ember drifting up out of a fire
+  spawnEmber(x, y, z, power = 1) {
+    this._emit(this.pools.additive,
+      x, y, z,
+      (Math.random() - 0.5) * 0.7,
+      (0.8 + Math.random() * 1.1) * power,
+      (Math.random() - 0.5) * 0.7,
+      1.0, 0.55 + Math.random() * 0.3, 0.15,
+      0.045 + Math.random() * 0.05,
+      0.8 + Math.random() * 1.1,
+      -0.55,               // embers ride the heat
+      0.95
+    );
+  }
+
+  // tiny blue-white sparkle where a raindrop hits the ground
+  spawnSplash(x, z) {
+    this._emit(this.pools.additive,
+      x, 0.05, z,
+      (Math.random() - 0.5) * 0.5,
+      0.5 + Math.random() * 0.6,
+      (Math.random() - 0.5) * 0.5,
+      0.55, 0.65, 0.85,
+      0.05,
+      0.22 + Math.random() * 0.12,
+      5
+    );
+  }
+
   updateParticles(dt) {
-    let n = this.pCount;
-    for (let i = 0; i < n; i++) {
-      this.pLife[i] -= dt;
-      if (this.pLife[i] <= 0) {
-        // swap-remove with last
-        n--;
-        if (i !== n) {
-          for (let k = 0; k < 3; k++) {
-            this.pPos[i * 3 + k] = this.pPos[n * 3 + k];
-            this.pVel[i * 3 + k] = this.pVel[n * 3 + k];
-            this.pCol[i * 3 + k] = this.pCol[n * 3 + k];
-          }
-          this.pSize[i] = this.pSize[n];
-          this.pLife[i] = this.pLife[n];
-          this.pMaxLife[i] = this.pMaxLife[n];
-          this.pGravity[i] = this.pGravity[n];
-          i--;
-        }
-        continue;
-      }
-      this.pVel[i * 3 + 1] -= this.pGravity[i] * dt;
-      this.pPos[i * 3] += this.pVel[i * 3] * dt;
-      this.pPos[i * 3 + 1] += this.pVel[i * 3 + 1] * dt;
-      this.pPos[i * 3 + 2] += this.pVel[i * 3 + 2] * dt;
-      // ground splat
-      if (this.pPos[i * 3 + 1] < 0.03 && this.pVel[i * 3 + 1] < 0) {
-        this.pLife[i] = Math.min(this.pLife[i], 0.15);
-      }
-      this.pAlpha[i] = Math.min(1, this.pLife[i] / (this.pMaxLife[i] * 0.4));
-    }
-    this.pCount = n;
-    this.pGeo.attributes.position.needsUpdate = true;
-    this.pGeo.attributes.color.needsUpdate = true;
-    this.pGeo.attributes.aSize.needsUpdate = true;
-    this.pGeo.attributes.aAlpha.needsUpdate = true;
-    this.pGeo.setDrawRange(0, n);
+    this._updatePool(this.pools.normal, dt);
+    this._updatePool(this.pools.additive, dt);
+    this._runEmitters(dt);
   }
 
   // ---------------- tracers ----------------
@@ -294,6 +396,8 @@ export class Effects {
     this.flashLight.position.copy(pos);
     this.flashLight.intensity = 9 * strength;
     this.flashT = 0.055;
+    // gun-smoke puff drifting out of the barrel
+    this.spawnSmoke(pos.x, pos.y + 0.05, pos.z);
   }
 
   updateMuzzle(dt) {
@@ -316,8 +420,10 @@ export class Effects {
   }
 
   clear() {
-    this.pCount = 0;
-    this.pGeo.setDrawRange(0, 0);
+    for (const p of Object.values(this.pools)) {
+      p.count = 0;
+      p.geo.setDrawRange(0, 0);
+    }
     for (const t of this.tracers) t.mesh.visible = false;
     for (const d of this.decals) d.visible = false;
   }

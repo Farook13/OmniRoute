@@ -27,10 +27,11 @@ export class Rain {
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    this.baseOpacity = lowEnd ? 0.16 : 0.22;
     this.mat = new THREE.LineBasicMaterial({
       color: 0x9db4d4,
       transparent: true,
-      opacity: lowEnd ? 0.16 : 0.22,
+      opacity: this.baseOpacity,
       fog: true,
       depthWrite: false,
     });
@@ -56,8 +57,9 @@ export class Rain {
     this.mesh.visible = on;
   }
 
-  update(dt, camera) {
+  update(dt, camera, wind) {
     if (!this._active || dt <= 0) return;
+    if (wind) this.wind.copy(wind);   // live gusts lean the streaks
     // keep the rain volume centred on the camera (snapped to reduce popping)
     const c = this._center;
     c.set(

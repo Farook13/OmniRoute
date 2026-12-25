@@ -3,10 +3,8 @@
 // ============================================================
 import * as THREE from 'three';
 import { WORLD } from '../config.js';
-import {
-  groundTexture, roadTexture, wallTexture, brickTexture, metalTexture,
-  facadeTexture, glowSprite, skyTexture, roadRoughnessTexture, signTexture,
-} from './textures.js';
+import { glowSprite, skyTexture, signTexture } from './textures.js';
+import { createMaterials } from './materials.js';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -28,6 +26,10 @@ export class World {
     this.lights = [];          // flickering lights
     this.spawnPoints = [];     // outdoor spawn positions
     this._tex = {};
+    this.aliveLamps = [];     // world positions of lit streetlamps
+    this.fireEmitters = [];   // { x, y, z, kind } → fed to the particle system
+    this.heroLamp = null;
+    this.mats = null;
     this._build();
   }
 
@@ -91,6 +93,7 @@ export class World {
   _build() {
     const s = this.scene;
     const rng = this.rng;
+    this.mats = createMaterials();
 
     // ---------- fog & background ----------
     s.background = new THREE.Color(0x070b12);
@@ -103,6 +106,7 @@ export class World {
     );
     sky.userData.noCast = sky.userData.noReceive = true;
     s.add(sky);
+    this.skyDome = sky;
 
     // stars
     const starGeo = new THREE.BufferGeometry();
@@ -122,6 +126,7 @@ export class World {
       color: 0xcdd8ff, size: 1.4, sizeAttenuation: true, fog: false, transparent: true, opacity: 0.85,
     }));
     s.add(stars);
+    this.stars = stars;
 
     // moon
     const moonTex = glowSprite('rgba(235,240,255,1)', 'rgba(180,200,255,0)');
@@ -141,33 +146,37 @@ export class World {
     halo.position.copy(moon.position);
     halo.userData.noCast = halo.userData.noReceive = true;
     s.add(halo);
+    this.moonHalo = halo;
 
     // ---------- lights ----------
     // cool moonlit base — dimmed so the warm practicals read as the hero light
     const hemi = new THREE.HemisphereLight(0x35507e, 0x0d1014, 0.75);
     s.add(hemi);
+    this.hemi = hemi;
 
     const moonLight = new THREE.DirectionalLight(0xa9c2ea, 1.35);
     moonLight.position.set(-70, 90, -60);
     moonLight.castShadow = false;   // enabled by main.js when the GPU allows
     moonLight.shadow.mapSize.set(2048, 2048);
-    Object.assign(moonLight.shadow.camera, { left: -95, right: 95, top: 95, bottom: -95, near: 10, far: 280 });
+    Object.assign(moonLight.shadow.camera, { left: -72, right: 72, top: 72, bottom: -72, near: 10, far: 340 });
     moonLight.shadow.bias = -0.0004;
     moonLight.shadow.normalBias = 0.03;
     s.add(moonLight);
     this.moonLight = moonLight;
+    // shadow box follows the player on a texel grid — full-res shadows
+    // everywhere in town instead of only around the origin
+    this._shadowFocus = new THREE.Object3D();
+    s.add(this._shadowFocus);
+    moonLight.target = this._shadowFocus;
+    this.focusShadows(0, 0);
 
     // very low ambient fill so nothing is pure black
     s.add(new THREE.AmbientLight(0x18233a, 0.8));
 
     // ---------- ground ----------
-    const groundTex = groundTexture(7);
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(WORLD.size, WORLD.size, 1, 1),
-      new THREE.MeshStandardMaterial({
-        map: groundTex, roughness: 1, metalness: 0, color: 0x9aa08e,
-        envMapIntensity: 0.35,
-      })
+      this.mats.ground
     );
     ground.rotation.x = -Math.PI / 2;
     ground.userData.noCast = true;
@@ -196,12 +205,7 @@ export class World {
   }
 
   _buildRoads() {
-    const tex = roadTexture(21);
-    const wet = roadRoughnessTexture(21);   // dark patches = puddles (shiny)
-    const mat = new THREE.MeshStandardMaterial({
-      map: tex, roughnessMap: wet, roughness: 1.0, metalness: 0.06,
-      color: 0x8a8f94, envMapIntensity: 1.1,
-    });
+    const mat = this.mats.road;   // wet asphalt: roughnessMap puddles + grain normal
     // main cross roads
     const mk = (w, h, x, z, rot = 0) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
@@ -218,18 +222,11 @@ export class World {
 
   _buildTown() {
     const rng = this.rng;
-    const wallTex = wallTexture(5);
-    const brickTex = brickTexture(11);
-    const metalTex = metalTexture(31);
-    const facadeTexA = facadeTexture(3, 0.14);
-    const facadeTexB = facadeTexture(9, 0.1);
-    const facadeTexC = facadeTexture(17, 0.2);
-
-    const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.92, metalness: 0.02 });
-    const brickMat = new THREE.MeshStandardMaterial({ map: brickTex, roughness: 0.95 });
-    const metalMat = new THREE.MeshStandardMaterial({ map: metalTex, roughness: 0.6, metalness: 0.65 });
-    const facadeMats = [facadeTexA, facadeTexB, facadeTexC].map(t =>
-      new THREE.MeshStandardMaterial({ map: t, roughness: 0.9, metalness: 0.03 }));
+    const M = this.mats;
+    const wallMat = M.wall;
+    const brickMat = M.brick;
+    const metalMat = M.metal;
+    const facadeMats = M.facade;
 
     // ----- buildings around the crossroads -----
     const lots = [
@@ -246,36 +243,7 @@ export class World {
 
     for (let i = 0; i < lots.length; i++) {
       const [x, z, w, d, h, rot] = lots[i];
-      const mat = facadeMats[i % facadeMats.length];
-      const building = new THREE.Group();
-
-      const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      body.position.y = h / 2;
-      building.add(body);
-
-      // roof slab
-      const roof = new THREE.Mesh(
-        new THREE.BoxGeometry(w + 0.7, 0.5, d + 0.7),
-        new THREE.MeshStandardMaterial({ color: 0x1c1f22, roughness: 0.95 })
-      );
-      roof.position.y = h + 0.25;
-      building.add(roof);
-
-      // parapet bits for silhouette
-      if (i % 3 === 0) {
-        const par = new THREE.Mesh(new THREE.BoxGeometry(w * 0.4, 1.4, d * 0.35), brickMat);
-        par.position.set(w * 0.2, h + 0.95, -d * 0.2);
-        building.add(par);
-      }
-
-      building.position.set(x, 0, z);
-      building.rotation.y = rot;
-      this.scene.add(building);
-
-      // collider in world space (AABB of rotated box — approximate with rotated extents)
-      const ew = Math.abs(Math.cos(rot)) * w + Math.abs(Math.sin(rot)) * d;
-      const ed = Math.abs(Math.sin(rot)) * w + Math.abs(Math.cos(rot)) * d;
-      this.addCollider(x - ew / 2, 0, z - ed / 2, x + ew / 2, h, z + ed / 2, 'building');
+      this._building(x, z, w, d, h, rot, facadeMats[i % facadeMats.length]);
     }
 
     // ----- perimeter warehouse (big landmark) -----
@@ -305,10 +273,23 @@ export class World {
       [36, -46, false], [-40, 48, true],
     ];
     for (const [x, z, alive] of lampPositions) this._streetlight(x, z, alive, metalMat);
+    this._heroSpot();
+
+    // street furniture (procedural modeling pass)
+    this._trafficLight(-2.6, -0.8, Math.atan2(-10 - -2.6, 6 - -0.8));
+    this._trafficLight(-17.4, 13.2, Math.atan2(-10 - -17.4, 6 - 13.2));
+    this._hydrant(2.5, -4.5);
+    this._hydrant(-22, 14.5);
+    this._bench(5, -5, 0.55);
+    this._bench(-2, 16.5, -0.5);
+    this._tireStack(-6.5, -8.5);
+    this._tireStack(21, 16);
+    this._sandbags(0, 0, 10);
+    this._telephoneRun();
 
     // ----- flickering fires / barrels -----
     const fireBarrels = [[18, 22], [-22, -14], [40, -10], [-44, -44], [10, 40]];
-    for (const [x, z] of fireBarrels) this._fireBarrel(x, z, metalMat);
+    for (const [x, z] of fireBarrels) this._fireBarrel(x, z, metalMat);   // registers emitters
 
     // ----- wrecked cars -----
     const carSpots = [
@@ -382,6 +363,7 @@ export class World {
       flick.glow.position.set(x + wp.x, 6.6, z + wp.z);
       this.scene.add(flick.light, flick.glow);
       this._lightPool(x + wp.x, z + wp.z, 7.5, 0xff9a4a, 0.38);
+      this.aliveLamps.push({ x: x + wp.x, z: z + wp.z, light: flick.light });
     }
     this.addCollider(x - 0.25, 0, z - 0.25, x + 0.25, 7, z + 0.25, 'fence');
   }
@@ -406,17 +388,7 @@ export class World {
     this.lights.push({ light, glow, base: 9, flicker: 0.4, t: Math.random() * 10 });
     this._lightPool(x, z, 4.5, 0xff7a2a, 0.5);
 
-    // ember particles (cheap points)
-    const emberGeo = new THREE.BufferGeometry();
-    const ep = [];
-    for (let i = 0; i < 14; i++) ep.push((Math.random() - 0.5) * 0.5, Math.random() * 1.4, (Math.random() - 0.5) * 0.5);
-    emberGeo.setAttribute('position', new THREE.Float32BufferAttribute(ep, 3));
-    const embers = new THREE.Points(emberGeo, new THREE.PointsMaterial({
-      color: 0xff9a40, size: 0.09, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending,
-    }));
-    embers.position.set(x, 1.0, z);
-    this.scene.add(embers);
-    this.lights.push({ embers, t: Math.random() * 10 });
+    this.fireEmitters.push({ x, y: 1.05, z, kind: 'barrel' });
   }
 
   _wreckedCar(x, z, rot) {
@@ -563,16 +535,7 @@ export class World {
     this.lights.push({ light: fire, glow, base: 16, flicker: 0.35, t: 0 });
     this._lightPool(x, z, 6.5, 0xff8a30, 0.46);
 
-    const emberGeo = new THREE.BufferGeometry();
-    const ep = [];
-    for (let i = 0; i < 20; i++) ep.push((Math.random() - 0.5) * 0.7, Math.random() * 1.8, (Math.random() - 0.5) * 0.7);
-    emberGeo.setAttribute('position', new THREE.Float32BufferAttribute(ep, 3));
-    const embers = new THREE.Points(emberGeo, new THREE.PointsMaterial({
-      color: 0xffa050, size: 0.1, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending,
-    }));
-    embers.position.set(x, 0.6, z);
-    this.scene.add(embers);
-    this.lights.push({ embers, t: 0 });
+    this.fireEmitters.push({ x, y: 0.75, z, kind: 'campfire' });
   }
 
   // additive radial light-pool decal on the ground (fake bounce light)
@@ -645,6 +608,330 @@ export class World {
     this.addCollider(x - 0.2, 0, z - 0.2, x + 0.2, 2.7, z + 0.2, 'fence');
   }
 
+  // snap the moon's shadow box onto the player (texel grid → no shimmer)
+  focusShadows(x, z) {
+    const texel = (2 * 72) / 2048;   // world units per shadow texel (±72 box, 2048 map)
+    this._shadowFocus.position.set(
+      Math.round(x / texel) * texel, 0, Math.round(z / texel) * texel
+    );
+  }
+
+  // the crossroads lamp gets a real shadow-casting spotlight; main.js flips
+  // castShadow on when the GPU can afford it (desktop, non-software GL)
+  _heroSpot() {
+    const lamp = this.aliveLamps[0];
+    if (!lamp) return;
+    lamp.light.intensity = 7;   // dimmer bulb — the spot does the heavy lifting
+    const entry = this.lights.find((l) => l.light === lamp.light);
+    if (entry) entry.base = 7;
+    const spot = new THREE.SpotLight(0xffb46a, 16, 30, 1.0, 0.7, 1.6);
+    spot.position.set(lamp.x, 6.6, lamp.z);
+    const tgt = new THREE.Object3D();
+    tgt.position.set(lamp.x, 0, lamp.z);
+    this.scene.add(tgt);
+    spot.target = tgt;
+    spot.castShadow = false;    // enabled by main.js when useShadows
+    spot.shadow.mapSize.set(1024, 1024);
+    spot.shadow.bias = -0.0006;
+    spot.shadow.normalBias = 0.02;
+    Object.assign(spot.shadow.camera, { near: 1, far: 26 });
+    this.scene.add(spot);
+    this.heroLamp = spot;
+  }
+
+  // one town building: mass + storefront + cornices + roof clutter + drainpipe
+  _building(x, z, w, d, h, rot, mat) {
+    const rng = this.rng;
+    const g = new THREE.Group();
+    const M = this.mats;
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    body.position.y = h / 2;
+    g.add(body);
+
+    // ground-floor storefront band (slightly proud of the facade)
+    if (h >= 7) {
+      const band = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, 3.1, d + 0.12), M.wall);
+      band.position.y = 1.55;
+      g.add(band);
+      const door = new THREE.Mesh(
+        new THREE.BoxGeometry(1.4, 2.3, 0.12),
+        new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.85 })
+      );
+      door.position.set((rng() - 0.5) * Math.max(1, w - 3), 1.15, d / 2 + 0.08);
+      g.add(door);
+      if (rng() < 0.7) {
+        const awn = new THREE.Mesh(
+          new THREE.BoxGeometry(Math.min(w * 0.6, 5), 0.1, 1.3),
+          new THREE.MeshStandardMaterial({
+            color: [0x6b2f24, 0x2f4a3a, 0x54402a][(rng() * 3) | 0],
+            roughness: 0.9,
+          })
+        );
+        awn.position.set((rng() - 0.5) * Math.max(1, w - 4), 3.0, d / 2 + 0.55);
+        awn.rotation.x = 0.32;
+        g.add(awn);
+      }
+    }
+
+    // cornice strips every ~3 m — grazing moonlight catches these
+    for (let y = 3.5; y < h - 1; y += 3.0) {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(w + 0.18, 0.16, d + 0.18), M.roof);
+      strip.position.y = y;
+      g.add(strip);
+    }
+
+    // roof slab + parapet ring
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.7, 0.5, d + 0.7), M.roof);
+    roof.position.y = h + 0.25;
+    g.add(roof);
+    const par = 0.9, pt = 0.28;
+    for (const [px, pz, pw, pd] of [
+      [0, (d + 0.5) / 2, w + 0.6, pt], [0, -(d + 0.5) / 2, w + 0.6, pt],
+      [(w + 0.5) / 2, 0, pt, d + 0.6], [-(w + 0.5) / 2, 0, pt, d + 0.6],
+    ]) {
+      const pk = new THREE.Mesh(new THREE.BoxGeometry(pw, par, pd), M.brick);
+      pk.position.set(px, h + 0.5 + par / 2, pz);
+      g.add(pk);
+    }
+
+    // rooftop clutter: AC units, vents, antenna
+    const clutter = 1 + ((rng() * 3) | 0);
+    for (let i = 0; i < clutter; i++) {
+      const cx = (rng() - 0.5) * Math.max(1, w - 2.4);
+      const cz = (rng() - 0.5) * Math.max(1, d - 2.4);
+      const pick = rng();
+      if (pick < 0.45) {
+        const ac = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.7, 0.9), M.metal);
+        ac.position.set(cx, h + 0.85, cz);
+        g.add(ac);
+      } else if (pick < 0.75) {
+        const vent = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 1.1, 7), M.metal);
+        vent.position.set(cx, h + 1.05, cz);
+        g.add(vent);
+      } else {
+        const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.05, 3.2, 5), M.darkMetal);
+        ant.position.set(cx, h + 2.1, cz);
+        g.add(ant);
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.05, 0.05), M.darkMetal);
+        bar.position.set(cx, h + 3.4, cz);
+        g.add(bar);
+      }
+    }
+    // occasional rooftop water tank (tall buildings)
+    if (h >= 12 && rng() < 0.5) {
+      const tankG = new THREE.Group();
+      for (const [lx, lz] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]) {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.4, 5), M.darkMetal);
+        leg.position.set(lx, 0.7, lz);
+        tankG.add(leg);
+      }
+      const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 1.3, 10), M.metal);
+      tank.position.y = 2.0;
+      tankG.add(tank);
+      tankG.position.set(
+        (rng() - 0.5) * Math.max(1, w - 3), h + 0.5, (rng() - 0.5) * Math.max(1, d - 3)
+      );
+      g.add(tankG);
+    }
+
+    // drainpipe down one corner
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, h, 6), M.darkMetal);
+    pipe.position.set(w / 2 - 0.2, h / 2, d / 2 + 0.14);
+    g.add(pipe);
+
+    g.position.set(x, 0, z);
+    g.rotation.y = rot;
+    this.scene.add(g);
+
+    // collider (AABB of the rotated footprint)
+    const ew = Math.abs(Math.cos(rot)) * w + Math.abs(Math.sin(rot)) * d;
+    const ed = Math.abs(Math.sin(rot)) * w + Math.abs(Math.cos(rot)) * d;
+    this.addCollider(x - ew / 2, 0, z - ed / 2, x + ew / 2, h, z + ed / 2, 'building');
+  }
+
+  // traffic light with a glowing stop lens
+  _trafficLight(x, z, rot) {
+    const g = new THREE.Group();
+    const M = this.mats;
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 5.4, 7), M.darkMetal);
+    pole.position.y = 2.7;
+    g.add(pole);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 1.7), M.darkMetal);
+    arm.position.set(0, 5.3, 0.75);
+    g.add(arm);
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.1, 0.36), M.darkMetal);
+    box.position.set(0, 4.9, 1.6);
+    g.add(box);
+    const lensColors = [0x3a0f0f, 0x3a3210, 0x0f2a12];
+    for (let i = 0; i < 3; i++) {
+      const lit = i === 0;
+      const lens = new THREE.Mesh(
+        new THREE.CircleGeometry(0.11, 10),
+        new THREE.MeshStandardMaterial({
+          color: lensColors[i],
+          emissive: lit ? 0xff2211 : 0x000000,
+          emissiveIntensity: lit ? 2.2 : 0,
+          roughness: 0.4,
+        })
+      );
+      lens.position.set(0, 5.25 - i * 0.34, 1.79);
+      g.add(lens);
+    }
+    g.position.set(x, 0, z);
+    g.rotation.y = rot;
+    this.scene.add(g);
+    this.addCollider(x - 0.2, 0, z - 0.2, x + 0.2, 5.4, z + 0.2, 'fence');
+  }
+
+  // fire hydrant
+  _hydrant(x, z) {
+    const red = new THREE.MeshStandardMaterial({
+      color: 0x8a2b1e, roughness: 0.6, metalness: 0.4, envMapIntensity: 0.8,
+    });
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.62, 8), red);
+    body.position.y = 0.31;
+    g.add(body);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), red);
+    cap.position.y = 0.66;
+    cap.scale.y = 0.7;
+    g.add(cap);
+    const nut = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.34), red);
+    nut.position.y = 0.44;
+    g.add(nut);
+    g.position.set(x, 0, z);
+    g.rotation.y = this.rng() * 3;
+    this.scene.add(g);
+    this.addCollider(x - 0.2, 0, z - 0.2, x + 0.2, 0.7, z + 0.2, 'crate');
+  }
+
+  // park bench
+  _bench(x, z, rot) {
+    const M = this.mats;
+    const g = new THREE.Group();
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.1, 0.55), M.wood);
+    seat.position.y = 0.5;
+    g.add(seat);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.5, 0.08), M.wood);
+    back.position.set(0, 0.85, -0.26);
+    back.rotation.x = -0.12;
+    g.add(back);
+    for (const lx of [-0.85, 0.85]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.5, 0.5), M.darkMetal);
+      leg.position.set(lx, 0.25, 0);
+      g.add(leg);
+    }
+    g.position.set(x, 0, z);
+    g.rotation.y = rot;
+    this.scene.add(g);
+    this.addCollider(x - 1.2, 0, z - 0.55, x + 1.2, 0.6, z + 0.55, 'crate');
+  }
+
+  // stacked tires
+  _tireStack(x, z) {
+    const tireMat = new THREE.MeshStandardMaterial({
+      color: 0x131417, roughness: 0.95, envMapIntensity: 0.5,
+    });
+    const geo = new THREE.TorusGeometry(0.34, 0.13, 7, 12);
+    for (let i = 0; i < 3; i++) {
+      const t = new THREE.Mesh(geo, tireMat);
+      t.rotation.x = Math.PI / 2;
+      t.rotation.z = Math.random() * 3;
+      t.position.set(
+        x + (Math.random() - 0.5) * 0.1, 0.14 + i * 0.2, z + (Math.random() - 0.5) * 0.1
+      );
+      this.scene.add(t);
+    }
+    this.addCollider(x - 0.4, 0, z - 0.4, x + 0.4, 0.6, z + 0.4, 'crate');
+  }
+
+  // sandbag ring around the safe zone — gaps where the roads run through
+  _sandbags(cx, cz, r) {
+    const bagMat = new THREE.MeshStandardMaterial({
+      color: 0x6a6252, roughness: 1, envMapIntensity: 0.35,
+    });
+    const geo = new THREE.DodecahedronGeometry(0.34, 0);
+    const steps = 44;
+    const colliders = [];
+    const onRoad = (x, z) =>
+      Math.abs(z - 6) < 7.5 || Math.abs(x + 10) < 7.5;   // east-west / north-south roads
+    for (let i = 0; i < steps; i++) {
+      const a = (i / steps) * Math.PI * 2;
+      const x = cx + Math.cos(a) * r;
+      const z = cz + Math.sin(a) * r;
+      if (onRoad(x, z)) continue;
+      // bottom course, offset alternately in/out of the ring
+      const off = i % 2 ? 0.32 : -0.12;
+      const bag = new THREE.Mesh(geo, bagMat);
+      bag.position.set(x + Math.cos(a) * off, 0.24, z + Math.sin(a) * off);
+      bag.scale.set(1.25, 0.62, 0.95);
+      bag.rotation.y = -a + Math.PI / 2 + (Math.random() - 0.5) * 0.3;
+      bag.rotation.z = (Math.random() - 0.5) * 0.12;
+      this.scene.add(bag);
+      // staggered top course
+      const a2 = ((i + 0.5) / steps) * Math.PI * 2;
+      const x2 = cx + Math.cos(a2) * r;
+      const z2 = cz + Math.sin(a2) * r;
+      if (!onRoad(x2, z2)) {
+        const top = new THREE.Mesh(geo, bagMat);
+        top.position.set(x2, 0.58, z2);
+        top.scale.set(1.2, 0.55, 0.9);
+        top.rotation.y = -a2 + Math.PI / 2;
+        this.scene.add(top);
+      }
+      colliders.push([x, z]);
+    }
+    for (const [x, z] of colliders) {
+      this.addCollider(x - 0.34, 0, z - 0.34, x + 0.34, 0.7, z + 0.34, 'crate');
+    }
+  }
+
+  // western power line: poles + sagging wires against the sky
+  _telephoneRun() {
+    const zs = [-46, -12, 22, 56];
+    const x = -72;
+    const M = this.mats;
+    for (let i = 0; i < zs.length; i++) {
+      const z = zs[i];
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.18, 9, 7), M.wood);
+      pole.position.set(x, 4.5, z);
+      this.scene.add(pole);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, 0.12), M.wood);
+      arm.position.set(x, 8.3, z);
+      this.scene.add(arm);
+      for (const off of [-1, 0, 1]) {
+        const ins = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.18, 6), M.darkMetal);
+        ins.position.set(x + off * 0.9, 8.45, z);
+        this.scene.add(ins);
+      }
+      this.addCollider(x - 0.2, 0, z - 0.2, x + 0.2, 9, z + 0.2, 'fence');
+      if (i < zs.length - 1) {
+        this._wire(x - 0.9, 8.4, z, x - 0.9, 8.4, zs[i + 1], -0.8);
+        this._wire(x + 0.9, 8.4, z, x + 0.9, 8.4, zs[i + 1], -0.8);
+      }
+    }
+  }
+
+  // one sagging catenary wire between two points
+  _wire(x1, y1, z1, x2, y2, z2, sag) {
+    const pts = [];
+    const N = 8;
+    for (let i = 0; i <= N; i++) {
+      const t = i / N;
+      pts.push(new THREE.Vector3(
+        x1 + (x2 - x1) * t,
+        y1 + (y2 - y1) * t + sag * Math.sin(Math.PI * t),
+        z1 + (z2 - z1) * t
+      ));
+    }
+    const line = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(pts),
+      new THREE.LineBasicMaterial({ color: 0x07080a, fog: true })
+    );
+    this.scene.add(line);
+  }
+
   // per-frame: flicker lights, animate embers
   update(dt, time) {
     for (const l of this.lights) {
@@ -655,16 +942,6 @@ export class World {
           Math.sin(time * 3.1 + l.t) * 0.2;
         l.light.intensity = l.base * (1 - l.flicker * 0.5 + n * l.flicker * 0.5);
         if (l.glow) l.glow.material.opacity = 0.55 + n * 0.18;
-      } else if (l.embers) {
-        l.t += dt;
-        const pos = l.embers.geometry.attributes.position;
-        for (let i = 0; i < pos.count; i++) {
-          let y = pos.getY(i) + dt * (0.7 + (i % 5) * 0.22);
-          if (y > 2.2) y = 0;
-          pos.setY(i, y);
-          pos.setX(i, pos.getX(i) + Math.sin(l.t * 3 + i) * dt * 0.12);
-        }
-        pos.needsUpdate = true;
       }
     }
   }

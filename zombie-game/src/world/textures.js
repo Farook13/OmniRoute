@@ -418,3 +418,49 @@ export function skyTexture() {
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+
+// ---------- tangent-space normal map derived from any texture above ----------
+// Reads the source canvas (tex.image), runs a wrapping Sobel filter over its
+// luminance and returns a LINEAR (non-sRGB) normal map aligned 1:1 with the
+// color/roughness map, so bricks, cracks and window frames catch real light.
+export function normalFromTexture(tex, strength = 1) {
+  const src = tex.image;
+  const w = src.width, h = src.height;
+  const tmp = document.createElement('canvas');
+  tmp.width = w; tmp.height = h;
+  const tctx = tmp.getContext('2d', { willReadFrequently: true });
+  tctx.drawImage(src, 0, 0);
+  let data = null;
+  try { data = tctx.getImageData(0, 0, w, h).data; } catch (e) { /* no readback */ }
+  if (!data) return null;   // headless canvas stubs can't read pixels
+  const lum = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    lum[i] = (data[i * 4] * 0.299 + data[i * 4 + 1] * 0.587 + data[i * 4 + 2] * 0.114) / 255;
+  }
+  const out = document.createElement('canvas');
+  out.width = w; out.height = h;
+  const octx = out.getContext('2d');
+  const img = octx.createImageData(w, h);
+  const L = (x, y) => lum[((y % h) + h) % h * w + (((x % w) + w) % w)];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const dx = (L(x + 1, y - 1) + 2 * L(x + 1, y) + L(x + 1, y + 1)) -
+                 (L(x - 1, y - 1) + 2 * L(x - 1, y) + L(x - 1, y + 1));
+      const dy = (L(x - 1, y + 1) + 2 * L(x, y + 1) + L(x + 1, y + 1)) -
+                 (L(x - 1, y - 1) + 2 * L(x, y - 1) + L(x + 1, y - 1));
+      let nx = -dx * strength, ny = -dy * strength;
+      const il = 1 / Math.sqrt(nx * nx + ny * ny + 1);
+      const o = (y * w + x) * 4;
+      img.data[o]     = Math.round((nx * il * 0.5 + 0.5) * 255);
+      img.data[o + 1] = Math.round((ny * il * 0.5 + 0.5) * 255);
+      img.data[o + 2] = Math.round((il * 0.5 + 0.5) * 255);
+      img.data[o + 3] = 255;
+    }
+  }
+  octx.putImageData(img, 0, 0);
+  const n = new THREE.CanvasTexture(out);
+  n.wrapS = n.wrapT = THREE.RepeatWrapping;
+  n.repeat.copy(tex.repeat);
+  n.anisotropy = 4;
+  return n;   // colorSpace stays linear — correct for normal data
+}

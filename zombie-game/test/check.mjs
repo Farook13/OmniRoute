@@ -33,6 +33,8 @@ const modules = [
   '../src/ui/UI.js',
   '../src/input/TouchControls.js',
   '../src/fx/Weather.js',
+  '../src/fx/Environment.js',
+  '../src/world/materials.js',
 ];
 
 let failed = 0;

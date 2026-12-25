@@ -14,6 +14,7 @@ import { Pickups } from './systems/Pickups.js';
 import { UI } from './ui/UI.js';
 import { TouchControls } from './input/TouchControls.js';
 import { Rain } from './fx/Weather.js';
+import { Environment } from './fx/Environment.js';
 import { skyTexture } from './world/textures.js';
 
 // -----------------------------------------------------------
@@ -59,12 +60,14 @@ let stageIdx = 0;
 
 // system references (assigned during boot)
 let _world, _fx, _player, _weapons, _zombies, _waves, _pickups;
-let _rain, _flashlight;
+let _rain, _flashlight, _env;
+const lowEndFX = isCoarsePointer || isSoftwareGL;
 
 stages.push(() => ui.boot(0.1, 'GENERATING TERRAIN…'));
 stages.push(() => {
   _world = new World(scene);
   _world.moonLight.castShadow = useShadows;
+  if (useShadows && _world.heroLamp) _world.heroLamp.castShadow = true;
   ui.boot(0.45, 'BUILDING THE TOWN…');
 });
 stages.push(() => {
@@ -163,7 +166,13 @@ function finalizeVisuals() {
   _flashlight.target = flTarget;
 
   // rain follows the camera everywhere
-  _rain = new Rain(scene, isCoarsePointer || isSoftwareGL);
+  _rain = new Rain(scene, lowEndFX);
+
+  // fires breathe through the shared particle system
+  _fx.setEmitters(_world.fireEmitters);
+
+  // live environment: cloud drift, star twinkle, gusts, lightning
+  _env = new Environment(_world, renderer);
 }
 
 // -----------------------------------------------------------
@@ -172,6 +181,7 @@ function finalizeVisuals() {
 let elapsed = 0;
 let menuAngle = 0;
 let deadTimer = 0;
+let splashAcc = 0;
 
 function resetSession() {
   elapsed = 0;
@@ -488,8 +498,9 @@ function frame() {
   const pk = pickups();
 
   if (state === 'menu') {
+    if (_env) _env.update(dt, time);
     world().update(dt, time);
-    if (_rain) _rain.update(dt, camera);
+    if (_rain) _rain.update(dt, camera, _env && _env.wind);
     updateMenuCamera(dt, time);
     audio.tickAmbient(dt, camera.position);
     renderer.render(scene, camera);
@@ -507,8 +518,24 @@ function frame() {
     wav.update(dt);
     wav.tickPrep();
     pk.update(dt, p, time);
+    if (_env) _env.update(dt, time);
+    _world.focusShadows(p.pos.x, p.pos.z);
     world().update(dt, time);
-    if (_rain) _rain.update(dt, camera);
+    if (_rain) {
+      _rain.update(dt, camera, _env && _env.wind);
+      // gusts modulate streak visibility
+      _rain.mat.opacity = _rain.baseOpacity * (0.78 + 0.44 * (_env ? _env.gust : 0.5));
+      // raindrop sparkles where streaks hit the ground
+      if (!lowEndFX) {
+        splashAcc += dt;
+        while (splashAcc >= 0.07) {
+          splashAcc -= 0.07;
+          const a = Math.random() * Math.PI * 2;
+          const r = 2 + Math.random() * 10;
+          fx().spawnSplash(p.pos.x + Math.cos(a) * r, p.pos.z + Math.sin(a) * r);
+        }
+      }
+    }
     fx().update(dt);
 
     // ---- audio listener ----
@@ -551,8 +578,10 @@ function frame() {
     deadTimer += dt;
     p.update(dt);          // death cam continues
     z.update(dt, p, time);
+    if (_env) _env.update(dt, time);
+    _world.focusShadows(p.pos.x, p.pos.z);
     world().update(dt, time);
-    if (_rain) _rain.update(dt, camera);
+    if (_rain) _rain.update(dt, camera, _env && _env.wind);
     fx().update(dt);
     renderer.render(scene, camera);
 
@@ -599,6 +628,8 @@ window.__nightfall = {
   get weapons() { return _weapons; },
   get waves() { return _waves; },
   get zombies() { return _zombies; },
+  get env() { return _env; },
+  get world() { return _world; },
 };
 
 frame();

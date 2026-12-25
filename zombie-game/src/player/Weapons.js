@@ -156,8 +156,7 @@ export class WeaponSystem {
     this.fx = fx;
 
     this.state = {};   // key -> { mag, reserve }
-    this.unlocked = new Set(['pistol', 'smg']);
-    if (this.profile) for (const k of (this.profile.data.ownedWeapons || [])) this.unlocked.add(k);
+    this.unlocked = new Set(['pistol', 'smg']);   // profile purchases added by restoreOwned()
     this.current = 'pistol';
     this.cooldown = 0;
     this.reloading = false;
@@ -252,7 +251,7 @@ export class WeaponSystem {
       this.state[key] = { mag: this.effMag(key), reserve: WEAPONS[key].reserve };
     }
     this.unlocked = new Set(['pistol', 'smg']);
-    if (this.profile) for (const k of (this.profile.data.ownedWeapons || [])) this.unlocked.add(k);
+    this.restoreOwned();
     this.current = 'pistol';
     this.cooldown = 0;
     this.reloading = false;
@@ -266,6 +265,9 @@ export class WeaponSystem {
   get ammo() { return this.state[this.current]; }
 
   // ---- upgrade-aware stats (Profile) ----
+  restoreOwned() {
+    if (this.profile) for (const k of (this.profile.data.ownedWeapons || [])) this.unlocked.add(k);
+  }
   upgLv(key, stat) { return this.profile ? this.profile.upg(key)[stat] : 0; }
   effMag(key) { return Math.round(WEAPONS[key].mag * (1 + 0.22 * this.upgLv(key, 'mag'))); }
   effDamageMul(key) { return (1 + 0.12 * this.upgLv(key, 'dmg')) * (this.profile ? this.profile.dmgMul() : 1); }

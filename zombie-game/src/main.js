@@ -292,6 +292,7 @@ function wireCallbacks() {
   const p = player();
   const w = weapons();
   w.profile = profile;
+  w.restoreOwned();
   applySkills();
   ui.setProfile(profile);
   ui.setMission(profile.missionLabel());

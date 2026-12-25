@@ -50,6 +50,7 @@ export class Profile {
         stats: { ...d.stats, ...(parsed.stats || {}) },
         upgrades: parsed.upgrades || {},
       };
+      if (this.data.mission && (!this.data.mission.id || typeof this.data.mission.need !== 'number')) this.data.mission = null;
     } catch (e) { /* corrupted save → fresh profile */ }
   }
 
@@ -138,7 +139,6 @@ export class Profile {
     const cycle = Math.floor(this.data.stats.missionsDone / MISSION_TEMPLATES.length);
     this.data.mission = {
       id: t.id,
-      label: t.label,
       need: t.base + cycle * t.growth + Math.floor(this.data.level / 3),
       have: 0,
       reward: t.reward + cycle * 20,
@@ -148,7 +148,9 @@ export class Profile {
   missionLabel() {
     const m = this.data.mission;
     if (!m) return '';
-    return `${m.label(m)} — ${Math.min(m.have, m.need)}/${m.need} (+${m.reward} scrap)`;
+    const t = MISSION_TEMPLATES.find(t => t.id === m.id);
+    const label = t ? t.label(m) : 'Objective';
+    return `${label} — ${Math.min(m.have, m.need)}/${m.need} (+${m.reward} scrap)`;
   }
 
   _missionAdvance() {

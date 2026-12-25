@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zombie Shinu — APK Download</title>
+<style>
+body{background:#0b0e13;color:#e8edf2;font-family:system-ui,sans-serif;text-align:center;padding:32px 16px}
+h1{color:#ff8a4a;letter-spacing:2px}
+button{background:#e05a2a;color:#fff;border:0;border-radius:8px;padding:16px 28px;font-size:18px;font-weight:700}
+#status{margin-top:18px;color:#ffb46a;min-height:24px;word-break:break-all}
+.bar{height:10px;background:#1a2027;border-radius:5px;margin:18px auto;max-width:420px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:#e05a2a;transition:width .2s}
+a.dl{color:#7dd87d;font-size:18px;font-weight:700}
+</style></head><body>
+<h1>ZOMBIE SHINU</h1>
+<p>Full AAA APK · 125 MiB · two secured parts from GitHub, joined safely in your browser.</p>
+<button id="go">⬇ &nbsp;DOWNLOAD APK</button>
+<div class="bar"><i id="fill"></i></div>
+<div id="status">Tap the button — do not close this page.</div>
+<p id="manual"></p>
+<script>
+const PARTS = [
+  'https://raw.githubusercontent.com/Farook13/OmniRoute/arena/45f2c454-omniroute/zombie-shinu.apk.part1',
+  'https://raw.githubusercontent.com/Farook13/OmniRoute/arena/45f2c454-omniroute/zombie-shinu.apk.part2'
+];
+const EXPECTED = 131458670;
+const SHA256 = '4d16571186f48870bed0ad7894494be53af5f14683260b72d4017e9eed5d8c95';
+const status = document.getElementById('status');
+const fill = document.getElementById('fill');
+async function fetchPart(url, done, total) {
+  const res = await fetch(url, { cache: 'no-store' });
+  if (!res.ok) throw new Error(url.split('/').pop() + ' failed (HTTP ' + res.status + ')');
+  const len = +(res.headers.get('Content-Length') || 0);
+  const reader = res.body.getReader();
+  const chunks = []; let got = 0;
+  for (;;) {
+    const { done: d, value } = await reader.read();
+    if (d) break;
+    chunks.push(value); got += value.length;
+    fill.style.width = Math.round((done + got) / total * 100) + '%';
+    status.textContent = 'Downloading… ' + Math.round((done + got) / 1048576) + ' / ' + Math.round(total / 1048576) + ' MB';
+  }
+  return new Blob(chunks);
+}
+document.getElementById('go').addEventListener('click', async () => {
+  const btn = document.getElementById('go');
+  btn.disabled = true; btn.textContent = 'PLEASE WAIT…';
+  try {
+    const b1 = await fetchPart(PARTS[0], 0, EXPECTED);
+    const b2 = await fetchPart(PARTS[1], b1.size, EXPECTED);
+    const blob = new Blob([b1, b2], { type: 'application/vnd.android.package-archive' });
+    status.textContent = 'Verifying file integrity…';
+    const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+    const hex = [...new Uint8Array(digest)].map(x => x.toString(16).padStart(2, '0')).join('');
+    if (hex !== SHA256) throw new Error('Checksum mismatch — please try again.');
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'zombie-shinu.apk';
+    document.body.appendChild(a); a.click(); a.remove();
+    status.textContent = '✅ Download started! Open the file and tap Install.';
+    document.getElementById('manual').innerHTML =
+      '<a class="dl" href="' + url + '" download="zombie-shinu.apk">Tap here if the download did not start</a>';
+    btn.textContent = 'DONE ✔';
+  } catch (e) {
+    status.textContent = 'Error: ' + e.message + ' — check your internet and tap again.';
+    btn.disabled = false; btn.textContent = '⬇  RETRY DOWNLOAD';
+  }
+});
+</script>
+</body></html>

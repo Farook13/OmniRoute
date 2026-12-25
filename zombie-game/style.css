@@ -283,8 +283,16 @@ html, body {
   font-size: 13px; letter-spacing: 8px; color: var(--text-dim);
   text-transform: uppercase;
 }
+.title-logo {
+  display: block;
+  width: min(460px, 72vw);
+  margin: 0 auto 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  box-shadow: 0 14px 44px rgba(0, 0, 0, 0.65), 0 0 70px rgba(120, 255, 160, 0.06);
+}
 .title {
-  font-size: clamp(64px, 12vw, 128px);
+  font-size: clamp(44px, 8vw, 96px);
   font-weight: 900; letter-spacing: 10px;
   color: #f2f2f2;
   line-height: 0.95;
@@ -302,6 +310,25 @@ html, body {
   color: var(--red-bright); text-transform: uppercase;
 }
 
+/* short viewports (720p laptops, landscape phones): keep everything on screen */
+@media (max-height: 720px) {
+  .title-logo { width: min(320px, 62vw); margin-bottom: 8px; }
+  .title { font-size: clamp(32px, 5.5vw, 52px); letter-spacing: 6px; }
+  .title-pre { font-size: 11px; letter-spacing: 5px; }
+  .title-tag { margin-top: 5px; font-size: 12px; }
+  .menu-buttons { margin-top: 16px; }
+}
+/* very short screens (e.g. 540p): compact everything so the menu fits */
+@media (max-height: 620px) {
+  .title-logo { width: min(220px, 50vw); margin-bottom: 5px; }
+  .title-pre { display: none; }
+  .title-tag { display: none; }
+  .menu-footer .hint.dim { display: none; }
+  .btn { padding: 10px 22px; }
+  .menu-buttons { margin-top: 10px; }
+  .difficulty-row { margin-top: 10px; }
+  .menu-inner { padding-top: 10px; padding-bottom: 10px; }
+}
 .menu-buttons { margin-top: 36px; display: flex; flex-direction: column; gap: 12px; align-items: center; }
 .btn {
   font-family: var(--mono);

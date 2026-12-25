@@ -53,8 +53,13 @@ def run_esbuild():
     )
     assert n == 1, f"module script replacement failed ({n})"
     assert "importmap" not in html
+    # image assets live at the web root (assets/...) but android_asset mirrors
+    # the game root — rewrite so relative paths resolve in both environments
+    html = html.replace('src="assets/', 'src="./').replace('href="assets/', 'href="./')
     open(os.path.join(ASSETS, "index.html"), "w").write(html)
     shutil.copy(os.path.join(GAME_ROOT, "style.css"), os.path.join(ASSETS, "style.css"))
+    for fn in ("logo-web.jpg", "favicon.png"):
+        shutil.copy(os.path.join(GAME_ROOT, "assets", fn), os.path.join(ASSETS, fn))
     print(f"[1/4] bundle: {os.path.getsize(os.path.join(ASSETS, 'bundle.js')):,} bytes")
 
 
@@ -93,6 +98,7 @@ def validate(apk_path: str):
             "AndroidManifest.xml", "classes.dex",
             "META-INF/MANIFEST.MF", "META-INF/CERT.SF", "META-INF/CERT.RSA",
             "assets/index.html", "assets/bundle.js", "assets/style.css",
+            "assets/logo-web.jpg", "assets/favicon.png",
         ):
             assert required in names, f"missing entry: {required}"
         # dex sanity: magic + header consistency

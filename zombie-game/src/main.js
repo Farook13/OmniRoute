@@ -12,17 +12,19 @@ import { ZombieManager } from './entities/Zombie.js';
 import { WaveDirector } from './systems/WaveDirector.js';
 import { Pickups } from './systems/Pickups.js';
 import { UI } from './ui/UI.js';
+import { TouchControls } from './input/TouchControls.js';
 
 // -----------------------------------------------------------
 // renderer / scene / camera
 // -----------------------------------------------------------
 const canvas = document.getElementById('game-canvas');
+const isCoarsePointer = window.matchMedia('(pointer: coarse)').matches;
 const renderer = new THREE.WebGLRenderer({
   canvas,
-  antialias: true,
+  antialias: !isCoarsePointer,      // save fill-rate on mobile GPUs
   powerPreference: 'high-performance',
 });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, isCoarsePointer ? 1.25 : 1.75));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.24;
@@ -69,6 +71,7 @@ stages.push(() => {
 });
 stages.push(() => {
   wireCallbacks();
+  setupTouch();
   ui.boot(1.0, 'PRESS DEPLOY');
   ui.hideBoot();
   state = 'menu';
@@ -117,6 +120,7 @@ function syncWeaponUI() {
   const w = weapons();
   ui.setAmmo(w.ammo.mag, w.ammo.reserve, w.def.name);
   ui.setWeaponSlots([...w.unlocked], w.current);
+  syncTouchUI();
 }
 
 // -----------------------------------------------------------
@@ -142,6 +146,7 @@ function wireCallbacks() {
     state = 'dead';
     deadTimer = 0;
     p.inputEnabled = false;
+    if (touch) touch.reset();
     if (document.pointerLockElement) document.exitPointerLock();
     audio.gameOver();
     ui.prompt(null);
@@ -201,6 +206,26 @@ function wireCallbacks() {
 }
 
 // -----------------------------------------------------------
+// touch controls (mobile)
+// -----------------------------------------------------------
+let touch = null;
+
+function setupTouch() {
+  if (!isCoarsePointer) return;
+  touch = new TouchControls({
+    canvas,
+    player: player(),
+    onPause: () => pauseGame(),
+    getWeaponSlot: () => weapons().def.slot,
+  });
+  touch.activate();
+}
+
+function syncTouchUI() {
+  if (touch) touch.syncWeapons();
+}
+
+// -----------------------------------------------------------
 // pointer lock & menu flow
 // -----------------------------------------------------------
 // ?nolock=1 → skip pointer lock and use free-look aiming instead
@@ -212,6 +237,7 @@ function lockPointer() {
     player().freeLook = true;
     return;
   }
+  if (player().touchMode) return;   // touch uses its own look controls
   try {
     const p = canvas.requestPointerLock();
     if (p && typeof p.catch === 'function') p.catch(() => { /* handled by pointerlockerror */ });
@@ -228,9 +254,22 @@ function deploy() {
   ui.showHUD();
   state = 'playing';
   player().inputEnabled = true;
+  if (touch) touch.reset();
   waves().startFirstWave();
   ui.setObjective(waves().objectiveText);
   lockPointer();
+  if (player().touchMode) goFullscreen();
+}
+
+// best-effort immersive fullscreen on phones (silently ignored where unsupported)
+function goFullscreen() {
+  try {
+    const el = document.documentElement;
+    const req = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (req) { const r = req.call(el); if (r && r.catch) r.catch(() => {}); }
+    const orient = screen.orientation && screen.orientation.lock;
+    if (orient) { const o = orient.call(screen.orientation, 'landscape'); if (o && o.catch) o.catch(() => {}); }
+  } catch { /* not supported */ }
 }
 
 function resumeGame() {
@@ -249,6 +288,7 @@ function pauseGame() {
   state = 'paused';
   lastPauseAt = Date.now();
   player().inputEnabled = false;
+  if (touch) touch.reset();
   if (document.pointerLockElement) document.exitPointerLock();
   ui.showPause();
   audio.suspend();
@@ -322,11 +362,6 @@ canvas.addEventListener('click', () => {
 
 // block context menu (right click = ADS)
 window.addEventListener('contextmenu', (e) => e.preventDefault());
-
-// touch notice
-if ('ontouchstart' in window && !window.matchMedia('(pointer: fine)').matches) {
-  document.getElementById('touch-notice').classList.remove('hidden');
-}
 
 // resize
 window.addEventListener('resize', () => {

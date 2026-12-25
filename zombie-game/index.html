@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#05070a" />
   <title>NIGHTFALL — Zombie Survival</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧟</text></svg>" />
@@ -114,6 +114,7 @@
 
       <div class="menu-footer">
         <div class="hint"><b>WASD</b> move &nbsp;·&nbsp; <b>MOUSE</b> aim &nbsp;·&nbsp; <b>LMB</b> fire &nbsp;·&nbsp; <b>R</b> reload &nbsp;·&nbsp; <b>1-4</b> weapons &nbsp;·&nbsp; <b>SHIFT</b> sprint &nbsp;·&nbsp; <b>ESC</b> pause</div>
+        <div class="hint touch-hint">LEFT THUMB: move &nbsp;·&nbsp; RIGHT THUMB: aim &nbsp;·&nbsp; buttons: fire / jump / reload / ADS</div>
         <div class="hint dim">Headshots are lethal. Watch your stamina. They hunt in packs.</div>
       </div>
     </div>
@@ -174,13 +175,33 @@
     </div>
   </div>
 
-  <!-- ============ TOUCH NOTICE ============ -->
-  <div id="touch-notice" class="hidden">
-    <div class="panel">
-      <h2>DESKTOP ONLY</h2>
-      <p>NIGHTFALL requires a mouse &amp; keyboard. Please open on a desktop browser.</p>
+  <!-- ============ TOUCH CONTROLS (mobile) ============ -->
+  <div id="touch-ui">
+    <!-- floating movement joystick -->
+    <div id="t-joy" class="hidden"><div id="t-joy-knob"></div></div>
+
+    <!-- action cluster (right thumb) -->
+    <button id="t-fire" class="t-btn t-fire" aria-label="Fire">●</button>
+    <button id="t-jump" class="t-btn" aria-label="Jump">▲</button>
+    <button id="t-ads" class="t-btn" aria-label="Aim">◎</button>
+    <button id="t-reload" class="t-btn" aria-label="Reload">R</button>
+    <button id="t-crouch" class="t-btn" aria-label="Crouch">▼</button>
+    <button id="t-melee" class="t-btn" aria-label="Melee">✚</button>
+
+    <!-- weapon picker -->
+    <div id="t-weapons">
+      <button class="t-wslot" data-slot="1">1</button>
+      <button class="t-wslot" data-slot="2">2</button>
+      <button class="t-wslot" data-slot="3">3</button>
+      <button class="t-wslot" data-slot="4">4</button>
     </div>
+
+    <!-- pause -->
+    <button id="t-pause" class="t-btn" aria-label="Pause">II</button>
   </div>
+
+  <!-- portrait orientation hint -->
+  <div id="rotate-hint">↻ &nbsp;ROTATE YOUR DEVICE FOR THE BEST EXPERIENCE</div>
 
   <!-- boot -->
   <div id="boot"><div class="boot-inner"><div class="boot-bar"><div id="boot-fill"></div></div><div id="boot-text">LOADING…</div></div></div>

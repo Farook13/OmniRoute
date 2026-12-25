@@ -43,6 +43,9 @@ export class Player {
     this.difficulty = 'normal';
     this.inputEnabled = false;   // gate: only while actively playing
     this.freeLook = false;       // true if pointer lock is unavailable (fallback)
+    this.touchMode = false;      // mobile controls active
+    this.touchMove = { x: 0, y: 0 };   // joystick vector (x right, y forward)
+    this.touchSprint = false;    // full stick deflection
 
     this.onFirePressed = null;      // set by weapons
     this.onFireHeld = null;
@@ -68,6 +71,9 @@ export class Player {
     this.trauma = 0;
     this.hurtTilt = 0;
     this.freeLook = false;
+    this.touchMove.x = 0;
+    this.touchMove.y = 0;
+    this.touchSprint = false;
     this.keys.clear();
   }
 
@@ -92,10 +98,7 @@ export class Player {
         this.onWeaponSlot(Number(k.slice(5)));
       }
       if (k === 'ControlLeft' || k === 'KeyC') this.crouch = true;
-      if (k === 'Space' && this.grounded && this.alive) {
-        this.vel.y = PLAYER.jumpVelocity;
-        this.grounded = false;
-      }
+      if (k === 'Space') this.tryJump();
       // prevent page scroll on space
       if (k === 'Space') e.preventDefault();
     };
@@ -135,6 +138,13 @@ export class Player {
     window.addEventListener('mouseup', this._onMouseUp);
     window.addEventListener('wheel', this._onWheel, { passive: true });
     window.addEventListener('contextmenu', this._onContext);
+  }
+
+  tryJump() {
+    if (this.grounded && this.alive) {
+      this.vel.y = PLAYER.jumpVelocity;
+      this.grounded = false;
+    }
   }
 
   dispose() {
@@ -191,11 +201,17 @@ export class Player {
     if (this.keys.has('KeyS')) wish.sub(forward);
     if (this.keys.has('KeyD')) wish.add(right);
     if (this.keys.has('KeyA')) wish.sub(right);
+    // touch joystick (already normalized, screen-relative)
+    if (this.touchMode && (this.touchMove.x !== 0 || this.touchMove.y !== 0)) {
+      wish.addScaledVector(forward, this.touchMove.y);
+      wish.addScaledVector(right, this.touchMove.x);
+    }
     const hasInput = wish.lengthSq() > 0;
     if (hasInput) wish.normalize();
 
     // ---------- sprint & stamina ----------
-    const wantSprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const wantSprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ||
+      (this.touchMode && this.touchSprint);
     this.sprinting = wantSprint && hasInput && !this.crouch && !this.ads &&
       this.stamina > PLAYER.staminaSprintMin && this.grounded;
     if (this.sprinting) {

@@ -31,6 +31,7 @@ const modules = [
   '../src/systems/WaveDirector.js',
   '../src/systems/Pickups.js',
   '../src/ui/UI.js',
+  '../src/input/TouchControls.js',
 ];
 
 let failed = 0;

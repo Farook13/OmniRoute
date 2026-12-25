@@ -37,6 +37,25 @@ Open in a **desktop browser** (mouse + keyboard required), press **DEPLOY**.
 If pointer lock is blocked (embedded preview frames), the game automatically
 falls back to free-look aiming. You can force that mode with `?nolock=1`.
 
+### 📱 Mobile (touch)
+
+Play in **landscape** on any phone or tablet — touch controls appear
+automatically on coarse-pointer devices:
+
+| Input | Action |
+|---|---|
+| Left thumb | Virtual joystick — move; push to the edge to **sprint** |
+| Right thumb | Drag to look |
+| 🔴 | Hold to fire |
+| ◎ | Aim down sights (toggle) |
+| ▲ / ▼ | Jump / crouch |
+| `R` / `+` | Reload / melee |
+| `1 2 3 4` pills | Quick weapon switch |
+| `‖` | Pause |
+
+Portrait orientation shows a "rotate your device" hint. On touch devices the
+engine disables antialiasing and caps pixel ratio to keep the frame rate up.
+
 ## 🕹 Gameplay
 
 - **Waves of the undead** — walkers, sprinting runners, and tanky brutes from

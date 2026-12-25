@@ -2,6 +2,8 @@
 // NIGHTFALL — HUD & menu bindings
 // ============================================================
 
+import { ACHIEVEMENTS } from '../systems/Profile.js';
+
 const $ = (id) => document.getElementById(id);
 
 export class UI {
@@ -38,6 +40,8 @@ export class UI {
       vicNextBtn: $('btn-vic-next'),
       notice: $('notice'), noticeTitle: $('notice-title'), noticeText: $('notice-text'),
       campaignStatus: $('campaign-status'),
+      achievements: $('achievements'), achList: $('ach-list'),
+      dailyLabel: $('daily-label'),
       controls: $('controls'),
       settings: $('settings'),
       workshop: $('workshop'),
@@ -154,6 +158,15 @@ export class UI {
   }
   hideNotice() { this.el.notice.classList.add('hidden'); }
   setCampaignStatus(txt) { if (this.el.campaignStatus) this.el.campaignStatus.textContent = txt ? `· ${txt}` : ''; }
+  showAchievements(profile) {
+    this.el.achList.innerHTML = ACHIEVEMENTS.map(def => {
+      const got = !!profile.data.achievements[def.id];
+      return `<div class="ach-row ${got ? 'got' : 'locked'}"><span class="ach-icon">${got ? '🏆' : '🔒'}</span><span class="ach-name">${def.name}</span><span class="ach-desc">${def.desc}</span></div>`;
+    }).join('');
+    this.el.achievements.classList.remove('hidden');
+  }
+  hideAchievements() { this.el.achievements.classList.add('hidden'); }
+  setDailyLabel(txt) { if (this.el.dailyLabel) this.el.dailyLabel.textContent = txt; }
 
   // ---------- HUD updates ----------
   setHealth(hp, max = 100) {

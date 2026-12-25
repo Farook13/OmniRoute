@@ -20,6 +20,21 @@ const MISSION_TEMPLATES = [
   { id: 'wave', label: (m) => `Reach wave ${m.need}`, base: 4, growth: 2, reward: 90 },
 ];
 
+export const ACHIEVEMENTS = [
+  { id: 'first_blood', name: 'First Blood', desc: 'Eliminate your first infected', test: (p) => p.data.stats.kills >= 1 },
+  { id: 'slaughter_100', name: 'Centurion', desc: 'Eliminate 100 infected', test: (p) => p.data.stats.kills >= 100 },
+  { id: 'slaughter_500', name: 'Exterminator', desc: 'Eliminate 500 infected', test: (p) => p.data.stats.kills >= 500 },
+  { id: 'headhunter', name: 'Headhunter', desc: 'Land 25 headshots', test: (p) => p.data.stats.headshots >= 25 },
+  { id: 'deadeye', name: 'Deadeye', desc: 'Land 100 headshots', test: (p) => p.data.stats.headshots >= 100 },
+  { id: 'survivor_5', name: 'Wave Rider', desc: 'Reach wave 5', test: (p) => p.data.stats.bestWave >= 5 },
+  { id: 'survivor_10', name: 'Night Veteran', desc: 'Reach wave 10', test: (p) => p.data.stats.bestWave >= 10 },
+  { id: 'boss_slayer', name: 'Boss Slayer', desc: 'Destroy a boss-class infected', test: (p) => (p.data.stats.bossKills || 0) >= 1 },
+  { id: 'campaign_hero', name: 'City Saviour', desc: 'Complete the campaign', test: (p) => p.data.campaignDone },
+  { id: 'gun_nut', name: 'Gun Nut', desc: 'Own 5 weapons', test: (p) => p.data.ownedWeapons.length + 2 >= 5 },
+  { id: 'specialist', name: 'Specialist', desc: 'Max out any skill track', test: (p) => Object.values(p.data.skills).some(v => v >= SKILL_MAX) },
+  { id: 'rich', name: 'Scrap Baron', desc: 'Hoard 1,000 scrap', test: (p) => p.data.scrap >= 1000 },
+];
+
 export const CAMPAIGN_STAGES = [
   { name: 'FIRST CONTACT', desc: 'Survive 2 waves', waves: 2, boss: false, reward: 150 },
   { name: 'HOLD THE LINE', desc: 'Survive 3 waves', waves: 3, boss: false, reward: 250 },
@@ -33,7 +48,9 @@ function defaults() {
     skills: { combat: 0, survival: 0, scavenge: 0 },
     upgrades: {},
     ownedWeapons: [],
-    stats: { kills: 0, headshots: 0, bestWave: 0, missionsDone: 0 },
+    stats: { kills: 0, headshots: 0, bestWave: 0, missionsDone: 0, bossKills: 0 },
+    achievements: {},
+    lastDaily: '',
     campaignStage: 0, campaignDone: false,
     mission: null,
   };
@@ -59,6 +76,7 @@ export class Profile {
         upgrades: parsed.upgrades || {},
       };
       if (this.data.mission && (!this.data.mission.id || typeof this.data.mission.need !== 'number')) this.data.mission = null;
+      if (!this.data.achievements || typeof this.data.achievements !== 'object') this.data.achievements = {};
       this.data.campaignStage = Math.max(0, Math.min(CAMPAIGN_STAGES.length, this.data.campaignStage | 0));
       this.data.campaignDone = !!this.data.campaignDone || this.data.campaignStage >= CAMPAIGN_STAGES.length;
     } catch (e) { /* corrupted save → fresh profile */ }
@@ -104,8 +122,10 @@ export class Profile {
     this.data.scrap += scrapGain;
     this.data.stats.kills++;
     if (headshot) this.data.stats.headshots++;
+    if (type === 'boss') this.data.stats.bossKills = (this.data.stats.bossKills || 0) + 1;
     const levelUps = this.addXP(xpGain);
     this.save();
+    this.checkAchievements();
     return { xp: xpGain, scrap: scrapGain, levelUps };
   }
 
@@ -139,6 +159,7 @@ export class Profile {
     this.data.skillPoints--;
     this.data.skills[track]++;
     this.save();
+    this.checkAchievements();
     return true;
   }
 
@@ -194,7 +215,7 @@ export class Profile {
   }
 
   noteWave(n) {
-    if (n > this.data.stats.bestWave) { this.data.stats.bestWave = n; this.save(); }
+    if (n > this.data.stats.bestWave) { this.data.stats.bestWave = n; this.save(); this.checkAchievements(); }
   }
 
   // ---- campaign progression ----
@@ -210,7 +231,43 @@ export class Profile {
     this.data.campaignStage++;
     if (this.data.campaignStage >= CAMPAIGN_STAGES.length) this.data.campaignDone = true;
     this.save();
+    this.checkAchievements();
     return def;
+  }
+
+  // ---- achievements & daily reward ----
+  checkAchievements() {
+    let changed = false;
+    for (const def of ACHIEVEMENTS) {
+      if (this.data.achievements[def.id]) continue;
+      let ok = false;
+      try { ok = !!def.test(this); } catch (e) { ok = false; }
+      if (ok) {
+        this.data.achievements[def.id] = Date.now();
+        changed = true;
+        if (this.onAchievement) this.onAchievement(def);
+      }
+    }
+    if (changed) this.save();
+  }
+
+  todayStr() {
+    const d = new Date();
+    return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+  }
+
+  dailyAmount() { return 75 + this.data.level * 10; }
+
+  dailyAvailable() { return this.data.lastDaily !== this.todayStr(); }
+
+  claimDaily() {
+    if (!this.dailyAvailable()) return 0;
+    const amt = this.dailyAmount();
+    this.data.scrap += amt;
+    this.data.lastDaily = this.todayStr();
+    this.save();
+    this.checkAchievements();
+    return amt;
   }
 
   campaignStatus() {

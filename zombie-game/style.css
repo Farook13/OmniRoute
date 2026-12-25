@@ -715,3 +715,13 @@ html, body {
 .btn-tag { font-size: 10px; letter-spacing: 1px; opacity: .7; margin-left: 6px; }
 .btn-tag.soon { color: #f0b23c; opacity: 1; }
 .notice-text { color: #cfd6de; font-size: 14px; line-height: 1.55; margin: 10px 0 18px; }
+
+/* ---- achievements ---- */
+.ach-panel { max-width: 560px; }
+.ach-list { display: flex; flex-direction: column; gap: 6px; margin: 12px 0 18px; max-height: 52vh; overflow-y: auto; }
+.ach-row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid rgba(255,255,255,.08); border-radius: 8px; background: rgba(255,255,255,.03); }
+.ach-row .ach-icon { font-size: 16px; }
+.ach-row .ach-name { font-weight: 700; color: #e8eef4; min-width: 130px; }
+.ach-row .ach-desc { color: #9fb0c0; font-size: 12px; }
+.ach-row.locked { opacity: .45; }
+.ach-row.got { border-color: rgba(240,178,60,.45); background: rgba(240,178,60,.07); }

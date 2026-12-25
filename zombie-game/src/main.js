@@ -304,6 +304,9 @@ function wireCallbacks() {
   ui.setProfile(profile);
   ui.setMission(profile.missionLabel());
   ui.setCampaignStatus(profile.campaignStatus());
+  refreshDailyLabel();
+  profile.onAchievement = (def) => { ui.killfeed(`🏆 ${def.name}`); audio.pickup(); };
+  profile.checkAchievements();
 
   // campaign stage complete -> reward, victory screen
   waves().onCampaignComplete = (def) => {
@@ -492,6 +495,10 @@ function deploy(m) {
   if (player().touchMode) goFullscreen();
 }
 
+function refreshDailyLabel() {
+  ui.setDailyLabel(profile.dailyAvailable() ? `· +${profile.dailyAmount()} SCRAP` : '· CLAIMED');
+}
+
 function setupExplore() {
   // free-roam scavenge: ambient infected + supply caches, no wave director
   const types = ['walker', 'walker', 'runner', 'walker', 'crawler', 'brute'];
@@ -549,6 +556,7 @@ function quitToMenu() {
   ui.hideVictory();
   ui.hideHUD();
   ui.setCampaignStatus(profile.campaignStatus());
+  refreshDailyLabel();
   ui.showMenu();
   audio.resume();
 }
@@ -582,6 +590,15 @@ document.getElementById('btn-multiplayer').addEventListener('click', () => ui.sh
 document.getElementById('btn-notice-close').addEventListener('click', () => ui.hideNotice());
 document.getElementById('btn-vic-next').addEventListener('click', () => deploy('campaign'));
 document.getElementById('btn-vic-menu').addEventListener('click', quitToMenu);
+document.getElementById('btn-achievements').addEventListener('click', () => ui.showAchievements(profile));
+document.getElementById('btn-ach-close').addEventListener('click', () => ui.hideAchievements());
+document.getElementById('btn-daily').addEventListener('click', () => {
+  const amt = profile.claimDaily();
+  if (amt > 0) { ui.killfeed(`🎁 DAILY REWARD +${amt} SCRAP`); audio.pickup(); }
+  else ui.showNotice('DAILY REWARD', 'Already claimed today — come back tomorrow for more scrap.');
+  refreshDailyLabel();
+  ui.setProfile(profile);
+});
 document.getElementById('btn-resume').addEventListener('click', resumeGame);
 document.getElementById('btn-restart').addEventListener('click', deploy);
 document.getElementById('btn-retry').addEventListener('click', deploy);

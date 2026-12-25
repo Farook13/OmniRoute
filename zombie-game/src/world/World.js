@@ -3,7 +3,7 @@
 // ============================================================
 import * as THREE from 'three';
 import { WORLD } from '../config.js';
-import { glowSprite, skyTexture, signTexture } from './textures.js';
+import { glowSprite, skyTexture, signTexture, hazardTexture, puddleAlphaTexture } from './textures.js';
 import { createMaterials } from './materials.js';
 
 function mulberry32(seed) {
@@ -256,6 +256,7 @@ export class World {
       const [x, z, w, d, h, rot] = lots[i];
       if (i === 2) { this._ruinedTower(x, z, rot); continue; }   // landmark: boarded-up ruin
       this._building(x, z, w, d, h, rot, facadeMats[i % facadeMats.length]);
+      if (i % 3 === 1) this._ivy(x, z, w, d, h, rot);           // alpha-mapped vine creep
     }
 
     // ----- perimeter warehouse (big landmark) -----
@@ -298,6 +299,13 @@ export class World {
     this._tireStack(21, 16);
     this._sandbags(0, 0, 10);
     this._telephoneRun();
+
+    // ----- 20 MB edition: alpha-mapped nature + procedural modeling -----
+    this._liveTrees();
+    this._grassTufts(lots);
+    this._bushesAndRubble();
+    this._puddles();
+    this._barricades();
 
     // ----- flickering fires / barrels -----
     const fireBarrels = [[18, 22], [-22, -14], [40, -10], [-44, -44], [10, 40]];
@@ -434,6 +442,15 @@ export class World {
     ws.position.set(1.05, 1.68, 0);
     ws.rotation.z = 0.55;
     g.add(ws);
+    // alpha-mapped cracked-glass decal on the windshield (most wrecks)
+    if (rng() < 0.7) {
+      const n = new THREE.Vector3(Math.cos(0.55), Math.sin(0.55), 0);
+      const crack = new THREE.Mesh(new THREE.PlaneGeometry(1.55, 0.62), this.mats.crackedGlass);
+      crack.position.copy(ws.position).addScaledVector(n, 0.4);
+      crack.lookAt(crack.position.clone().add(n));
+      crack.userData.noCast = true;
+      g.add(crack);
+    }
     // side windows
     const side = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.6, 1.94), glass);
     side.position.set(-0.5, 1.74, 0);
@@ -494,17 +511,28 @@ export class World {
   }
 
   _fenceRun(x1, z1, x2, z2) {
-    const mat = new THREE.MeshStandardMaterial({ color: 0x3c4147, roughness: 0.8, metalness: 0.5, wireframe: false });
+    // chain-link fence: steel posts + alpha-mapped diamond-wire panels
+    // (alphaMap cutout — you can see/shoot through the gaps, unlike the
+    // old solid panels; the collider still blocks movement)
+    const mat = this.mats.chainlink;
     const len = Math.hypot(x2 - x1, z2 - z1);
     const segs = Math.floor(len / 4);
     const rot = Math.atan2(x2 - x1, z2 - z1);
+    const postGeo = new THREE.CylinderGeometry(0.055, 0.055, 2.5, 6);
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const post = new THREE.Mesh(postGeo, this.mats.darkMetal);
+      post.position.set(x1 + (x2 - x1) * t, 1.25, z1 + (z2 - z1) * t);
+      this.scene.add(post);
+    }
     for (let i = 0; i < segs; i++) {
       const t = (i + 0.5) / segs;
       const x = x1 + (x2 - x1) * t, z = z1 + (z2 - z1) * t;
       if (this.rng() < 0.12) continue; // gaps
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.2, 3.6), mat);
-      panel.position.set(x, 1.1, z);
-      panel.rotation.y = rot;
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(len / segs, 2.2), mat);
+      panel.position.set(x, 1.15, z);
+      panel.rotation.y = rot + Math.PI / 2;
+      panel.userData.noCast = true;   // cutout shadows would read solid
       this.scene.add(panel);
     }
     // approximate collider as thin box along the run
@@ -1210,6 +1238,284 @@ export class World {
       new THREE.LineBasicMaterial({ color: 0x07080a, fog: true })
     );
     this.scene.add(line);
+  }
+
+  // ==========================================================
+  // 20 MB edition — procedural modeling + alpha-mapped nature
+  // ==========================================================
+
+  // vertex-displaced icosahedron (shared corners displaced consistently)
+  _blobGeo(radius, seed, detail = 1) {
+    const geo = new THREE.IcosahedronGeometry(radius, detail);
+    const rng = mulberry32(seed);
+    const pos = geo.attributes.position;
+    const v = new THREE.Vector3();
+    const cache = {};
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i);
+      const key = `${v.x.toFixed(2)},${v.y.toFixed(2)},${v.z.toFixed(2)}`;
+      if (!(key in cache)) cache[key] = 0.76 + rng() * 0.52;
+      const m = cache[key];
+      pos.setXYZ(i, v.x * m, v.y * m * 0.82, v.z * m);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  // two crossed planes merged into one BufferGeometry (grass tufts)
+  _crossedPlaneGeo(w, h) {
+    const a = new THREE.PlaneGeometry(w, h);
+    a.translate(0, h / 2, 0);
+    const b = a.clone();
+    b.rotateY(Math.PI / 2);
+    const geos = [a, b];
+    let vc = 0, ic = 0;
+    for (const g of geos) { vc += g.attributes.position.count; ic += g.index.count; }
+    const positions = new Float32Array(vc * 3);
+    const normals = new Float32Array(vc * 3);
+    const uvs = new Float32Array(vc * 2);
+    const index = new Uint32Array(ic);
+    let vo = 0, io = 0;
+    for (const g of geos) {
+      positions.set(g.attributes.position.array, vo * 3);
+      normals.set(g.attributes.normal.array, vo * 3);
+      uvs.set(g.attributes.uv.array, vo * 2);
+      const src = g.index.array;
+      for (let i = 0; i < src.length; i++) index[io + i] = src[i] + vo;
+      vo += g.attributes.position.count;
+      io += src.length;
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    out.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    out.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    out.setIndex(new THREE.BufferAttribute(index, 1));
+    return out;
+  }
+
+  // vine creep on a building's front (+z local) wall — alpha-mapped ivy
+  _ivy(x, z, w, d, h, rot) {
+    const pw = Math.min(7, w * 0.45), ph = Math.min(6.5, h * 0.6);
+    const fwd = { x: Math.sin(rot), z: Math.cos(rot) };
+    const right = { x: Math.cos(rot), z: -Math.sin(rot) };
+    const along = -w * 0.18, out = d / 2 + 0.07;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), this.mats.ivy);
+    m.position.set(
+      x + fwd.x * out + right.x * along,
+      ph / 2 + 0.1,
+      z + fwd.z * out + right.z * along
+    );
+    m.rotation.y = rot;
+    m.userData.noCast = true;
+    this.scene.add(m);
+  }
+
+  // living tree: bent tapered trunk, recursive-look branches aimed by
+  // quaternion, displaced-blob canopy + alpha-mapped leaf cards at tips
+  _liveTree(x, z, s) {
+    const rng = this.rng;
+    if (!this._barkMat) this._barkMat = new THREE.MeshStandardMaterial({ color: 0x2e2419, roughness: 1 });
+    const mat = this._barkMat;
+    const g = new THREE.Group();
+
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.15 * s, 0.36 * s, 3.4 * s, 7), mat);
+    trunk.position.y = 1.7 * s;
+    trunk.rotation.z = (rng() - 0.5) * 0.14;
+    g.add(trunk);
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.09 * s, 0.17 * s, 2.3 * s, 6), mat);
+    upper.position.set(0.16 * s, 4.3 * s, 0);
+    upper.rotation.z = -0.16;
+    g.add(upper);
+    // root flares
+    for (let i = 0; i < 3; i++) {
+      const root = new THREE.Mesh(new THREE.ConeGeometry(0.16 * s, 0.8 * s, 5), mat);
+      const a = (i / 3) * Math.PI * 2 + rng() * 0.6;
+      root.position.set(Math.cos(a) * 0.32 * s, 0.22 * s, Math.sin(a) * 0.32 * s);
+      root.rotation.set(Math.sin(a) * 0.7, 0, -Math.cos(a) * 0.7);
+      g.add(root);
+    }
+    // branches aimed outward/up from the crown base; tips feed the leaf cards
+    this._canopyGeos ||= [this._blobGeo(1.5, 11), this._blobGeo(1.3, 23), this._blobGeo(1.7, 37)];
+    const tips = [];
+    const crown = new THREE.Vector3(0.2 * s, 5.1 * s, 0);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + rng() * 0.7;
+      const len = (1.7 + rng() * 1.1) * s;
+      const dir = new THREE.Vector3(Math.cos(a) * 0.85, 0.9 + rng() * 0.4, Math.sin(a) * 0.85).normalize();
+      const br = new THREE.Mesh(new THREE.CylinderGeometry(0.035 * s, 0.1 * s, len, 5), mat);
+      br.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      br.position.copy(crown).addScaledVector(dir, len / 2 - 0.25 * s);
+      g.add(br);
+      tips.push(crown.clone().addScaledVector(dir, len));
+    }
+    // canopy blob (solid foliage mass)
+    const blob = new THREE.Mesh(this._canopyGeos[(rng() * this._canopyGeos.length) | 0], this.mats.foliage);
+    blob.scale.setScalar(s);
+    blob.position.copy(crown).add(new THREE.Vector3(0, 0.9 * s, 0));
+    g.add(blob);
+    // alpha-mapped leaf cards around the canopy + at branch tips
+    const cardGeo = new THREE.PlaneGeometry(3.4 * s, 2.4 * s);
+    const cards = [...tips, crown.clone().add(new THREE.Vector3(0, 1.3 * s, 0))];
+    for (const p of cards) {
+      const card = new THREE.Mesh(cardGeo, this.mats.leaf);
+      card.position.copy(p).add(new THREE.Vector3((rng() - 0.5) * s, (rng() - 0.5) * 0.6 * s, (rng() - 0.5) * s));
+      card.rotation.set((rng() - 0.5) * 0.5, rng() * Math.PI, (rng() - 0.5) * 0.5);
+      card.userData.noCast = true;
+      g.add(card);
+    }
+
+    g.position.set(x, 0, z);
+    g.rotation.y = rng() * Math.PI * 2;
+    this.scene.add(g);
+    this.addCollider(x - 0.32, 0, z - 0.32, x + 0.32, 4.5 * s, z + 0.32, 'fence');
+  }
+
+  _liveTrees() {
+    const spots = [
+      [-18, -24], [14, -18], [-20, 26], [20, 28], [-44, -30], [44, 44],
+      [-58, -52], [48, -70], [12, 52], [-20, -64], [70, 20], [-66, -34],
+    ];
+    for (const [x, z] of spots) this._liveTree(x, z, 0.85 + this.rng() * 0.55);
+  }
+
+  // 1300 instanced crossed-plane grass tufts (alpha cutout), kept off
+  // roads, buildings, the campfire centre and the refinery yard
+  _grassTufts(lots) {
+    const rng = this.rng;
+    const transforms = [];
+    let tries = 0;
+    while (transforms.length < 1300 && tries++ < 9000) {
+      const x = (rng() - 0.5) * 196, z = (rng() - 0.5) * 196;
+      if (Math.abs(z - 6) < 7.5 || Math.abs(x + 10) < 7.5) continue;   // cross roads
+      const dLine = Math.abs((x - 30) * -0.408 - (z + 46) * 0.913);    // diagonal road
+      if (dLine < 5.5) continue;
+      if (Math.hypot(x, z) < 3.5) continue;                            // campfire
+      if (Math.hypot(x - 90, z + 44) < 27) continue;                   // refinery
+      let inLot = false;
+      for (const [lx, lz, w, d, , rot] of lots) {
+        const along = rot === Math.PI / 2 ? d : w;
+        const across = rot === Math.PI / 2 ? w : d;
+        if (Math.abs(x - lx) < along / 2 + 1.2 && Math.abs(z - lz) < across / 2 + 1.2) { inLot = true; break; }
+      }
+      if (inLot) continue;
+      transforms.push([x, z]);
+    }
+    const geo = this._crossedPlaneGeo(0.95, 0.55);
+    const mesh = new THREE.InstancedMesh(geo, this.mats.grass, transforms.length);
+    const dummy = new THREE.Object3D();
+    transforms.forEach(([x, z], i) => {
+      dummy.position.set(x, 0, z);
+      dummy.rotation.set(0, rng() * Math.PI, 0);
+      dummy.scale.setScalar(0.75 + rng() * 0.95);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.userData.noCast = true;
+    mesh.frustumCulled = false;
+    this.scene.add(mesh);
+  }
+
+  // soft bushes (alpha-textured blobs) + concrete rubble piles
+  _bushesAndRubble() {
+    const rng = this.rng;
+    this._canopyGeos ||= [this._blobGeo(1.5, 11), this._blobGeo(1.3, 23), this._blobGeo(1.7, 37)];
+    const bushSpots = [
+      [-26, -22], [24, -26], [-28, 24], [33, 22], [-50, -20], [60, -24],
+      [14, 14], [-19, 16], [48, 40], [-44, 52], [70, -6], [-70, 16],
+    ];
+    for (const [x, z] of bushSpots) {
+      const s = 0.7 + rng() * 0.8;
+      const bush = new THREE.Mesh(this._canopyGeos[(rng() * 3) | 0], this.mats.foliage);
+      bush.scale.set(s, s * 0.62, s);
+      bush.position.set(x, 0.55 * s, z);
+      bush.rotation.y = rng() * Math.PI * 2;
+      this.scene.add(bush);
+      const card = new THREE.Mesh(new THREE.PlaneGeometry(2.2 * s, 1.4 * s), this.mats.leaf);
+      card.position.set(x, 0.85 * s, z);
+      card.rotation.y = rng() * Math.PI;
+      card.userData.noCast = true;
+      this.scene.add(card);
+    }
+    // rubble: jittered concrete chunks + tilted slabs
+    const rubbleSpots = [[-30, -44], [38, -18], [-2, 26], [52, 18]];
+    for (const [x, z] of rubbleSpots) {
+      const g = new THREE.Group();
+      for (let i = 0; i < 7; i++) {
+        const chunk = new THREE.Mesh(this._blobGeo(0.45 + rng() * 0.55, 100 + i * 7 + ((x * 13 + z * 7) & 31), 0), this.mats.stone);
+        chunk.position.set((rng() - 0.5) * 2.6, 0.28 + rng() * 0.5, (rng() - 0.5) * 2.6);
+        chunk.scale.y = 0.55;
+        chunk.rotation.set(rng() * 3, rng() * 3, rng() * 3);
+        g.add(chunk);
+      }
+      for (let i = 0; i < 2; i++) {
+        const slab = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.16, 1.1), this.mats.wall);
+        slab.position.set((rng() - 0.5) * 2, 0.75 + rng() * 0.4, (rng() - 0.5) * 2);
+        slab.rotation.set((rng() - 0.5) * 0.9, rng() * Math.PI, (rng() - 0.5) * 0.9);
+        g.add(slab);
+      }
+      g.position.set(x, 0, z);
+      this.scene.add(g);
+      this.addCollider(x - 1.5, 0, z - 1.5, x + 1.5, 1.2, z + 1.5, 'crate');
+    }
+  }
+
+  // moonlit puddles: alphaMap blob planes with a near-mirror finish
+  _puddles() {
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0x11161d, transparent: true, opacity: 0.85,
+      alphaMap: puddleAlphaTexture(61),
+      roughness: 0.06, metalness: 0.15, envMapIntensity: 1.7,
+      depthWrite: false,
+    });
+    const spots = [
+      [14, 3.5, 5], [-24, 8.5, 5.5], [24, 9, 4], [-32, 3, 4.5],
+      [-7.5, -22, 4.5], [-12.5, 24, 5], [-13, -38, 4], [4, -3.5, 3],
+    ];
+    for (const [x, z, r] of spots) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(r * 2, r * 1.5), mat);
+      m.rotation.x = -Math.PI / 2;
+      m.rotation.z = this.rng() * Math.PI;
+      m.position.set(x, 0.045, z);
+      m.renderOrder = 1;
+      m.userData.noCast = true;
+      this.scene.add(m);
+    }
+  }
+
+  // concrete road barriers with hazard-stripe faces (axis-aligned so
+  // their AABB colliders stay honest)
+  _barrier(x, z, rotY) {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.85, 0.55), this.mats.stone);
+    body.position.y = 0.42;
+    g.add(body);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.22, 0.32), this.mats.stone);
+    top.position.y = 0.95;
+    g.add(top);
+    if (!this._hazardMat) {
+      this._hazardMat = new THREE.MeshStandardMaterial({ map: hazardTexture(), roughness: 0.8, envMapIntensity: 0.4 });
+    }
+    for (const side of [1, -1]) {
+      const stripe = new THREE.Mesh(new THREE.PlaneGeometry(2.25, 0.42), this._hazardMat);
+      stripe.position.set(0, 0.48, side * 0.285);
+      if (side < 0) stripe.rotation.y = Math.PI;
+      g.add(stripe);
+    }
+    g.position.set(x, 0, z);
+    g.rotation.y = rotY;
+    this.scene.add(g);
+    if (rotY === 0) this.addCollider(x - 1.25, 0, z - 0.35, x + 1.25, 1.05, z + 0.35, 'crate');
+    else this.addCollider(x - 0.35, 0, z - 1.25, x + 0.35, 1.05, z + 1.25, 'crate');
+  }
+
+  _barricades() {
+    this._barrier(0, -13.5, 0);
+    this._barrier(0, 14.5, 0);
+    this._barrier(20, 1, 0);
+    this._barrier(20, 11, 0);
+    this._barrier(-13, -20, Math.PI / 2);
+    this._barrier(70, -44, 0);
   }
 
   // per-frame: flicker lights, animate embers

@@ -499,3 +499,249 @@ export function hazardTexture() {
   tex.anisotropy = 4;
   return tex;
 }
+
+// ============================================================
+// ALPHA-MAPPED procedural textures (20 MB edition)
+// Every alpha texture ships as a color map + a matching alphaMap
+// (white shapes on black), so materials can do real alpha cutout
+// (alphaTest) instead of soft transparent sorting.
+// ============================================================
+
+// one leaf path centred on the origin, pointing up (-y)
+function traceLeaf(ctx, len, wid) {
+  ctx.beginPath();
+  ctx.moveTo(0, -len / 2);
+  ctx.bezierCurveTo(wid, -len * 0.1, wid * 0.72, len * 0.34, 0, len / 2);
+  ctx.bezierCurveTo(-wid * 0.72, len * 0.34, -wid, -len * 0.1, 0, -len / 2);
+  ctx.closePath();
+}
+
+const LEAF_COLORS = ['#2e4423', '#26391d', '#3c5529', '#33482a', '#465f30', '#22331a'];
+
+// ---------- leaf cluster: color + alphaMap (tree canopies, ivy, bushes) ----------
+export function leafTextures(seed = 41, size = 256) {
+  const rng = rand(seed);
+  const leaves = [];
+  for (let i = 0; i < 130; i++) {
+    leaves.push({
+      x: rng() * size, y: rng() * size,
+      len: 20 + rng() * 26, rot: rng() * Math.PI * 2,
+      color: LEAF_COLORS[(rng() * LEAF_COLORS.length) | 0],
+    });
+  }
+  const [cc, cctx] = makeCanvas(size, size);
+  const [ac, actx] = makeCanvas(size, size);
+  actx.fillStyle = '#000'; actx.fillRect(0, 0, size, size);
+  for (const L of leaves) {
+    const wid = L.len * 0.42;
+    cctx.save(); cctx.translate(L.x, L.y); cctx.rotate(L.rot);
+    traceLeaf(cctx, L.len, wid);
+    cctx.fillStyle = L.color; cctx.fill();
+    cctx.strokeStyle = 'rgba(12,20,8,0.55)'; cctx.lineWidth = 1.4;
+    cctx.beginPath(); cctx.moveTo(0, -L.len / 2); cctx.lineTo(0, L.len / 2); cctx.stroke();
+    cctx.restore();
+    actx.save(); actx.translate(L.x, L.y); actx.rotate(L.rot);
+    traceLeaf(actx, L.len, wid);
+    actx.fillStyle = '#fff'; actx.fill();
+    actx.restore();
+  }
+  const map = toTexture(cc, 1);
+  const alphaMap = toTexture(ac, 1, false);
+  return { map, alphaMap };
+}
+
+// ---------- grass blades: color + alphaMap (instanced tufts) ----------
+export function grassTextures(seed = 43, size = 256) {
+  const rng = rand(seed);
+  const blades = [];
+  for (let i = 0; i < 260; i++) {
+    blades.push({
+      x: rng() * size, base: size - rng() * size * 0.12,
+      len: size * (0.35 + rng() * 0.55), lean: (rng() - 0.5) * size * 0.35,
+      w: 1.6 + rng() * 2.2,
+      color: ['#2f3d24', '#43522f', '#26331c', '#57543a', '#39482a'][(rng() * 5) | 0],
+    });
+  }
+  const [cc, cctx] = makeCanvas(size, size);
+  const [ac, actx] = makeCanvas(size, size);
+  actx.fillStyle = '#000'; actx.fillRect(0, 0, size, size);
+  const blade = (ctx, b, style) => {
+    ctx.fillStyle = style;
+    ctx.beginPath();
+    ctx.moveTo(b.x - b.w, b.base);
+    ctx.lineTo(b.x + b.w, b.base);
+    ctx.lineTo(b.x + b.lean, b.base - b.len);
+    ctx.closePath(); ctx.fill();
+  };
+  for (const b of blades) { blade(cctx, b, b.color); blade(actx, b, '#fff'); }
+  // dry seed heads
+  for (const b of blades) {
+    if (rng() > 0.6) continue;
+    cctx.fillStyle = '#8a7c52';
+    cctx.beginPath();
+    cctx.ellipse(b.x + b.lean, b.base - b.len, 2.2, 5, b.lean * 0.004, 0, Math.PI * 2);
+    cctx.fill();
+  }
+  return { map: toTexture(cc, 1), alphaMap: toTexture(ac, 1, false) };
+}
+
+// ---------- chain-link fence: diamond wire grid as alpha cutout ----------
+export function chainlinkTextures(seed = 47, size = 128, repeatX = 6, repeatY = 3) {
+  const [cc, cctx] = makeCanvas(size, size);
+  const [ac, actx] = makeCanvas(size, size);
+  actx.fillStyle = '#000'; actx.fillRect(0, 0, size, size);
+  const spacing = 16, lw = 2.6;
+  for (const [ctx, style] of [[cctx, '#878f96'], [actx, '#fff']]) {
+    ctx.strokeStyle = style; ctx.lineWidth = lw;
+    ctx.lineCap = 'round';
+    for (let o = -size; o <= size * 2; o += spacing) {
+      ctx.beginPath(); ctx.moveTo(o, 0); ctx.lineTo(o + size, size); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(o, 0); ctx.lineTo(o - size, size); ctx.stroke();
+    }
+  }
+  const map = toTexture(cc, 1); map.repeat.set(repeatX, repeatY);
+  const alphaMap = toTexture(ac, 1, false); alphaMap.repeat.set(repeatX, repeatY);
+  return { map, alphaMap };
+}
+
+// ---------- ivy/vine creeping up a wall: color + alphaMap ----------
+export function ivyTextures(seed = 53, size = 256) {
+  const rng = rand(seed);
+  const stems = [];
+  for (let s = 0; s < 6; s++) {
+    let x = (s / 5) * size + (rng() - 0.5) * 30, y = size;
+    const pts = [[x, y]];
+    const top = size * (0.15 + rng() * 0.45);
+    while (y > top) { y -= 14 + rng() * 20; x += (rng() - 0.5) * 26; pts.push([x, y]); }
+    stems.push(pts);
+  }
+  const leaves = [];
+  for (const pts of stems) {
+    for (const [x, y] of pts) {
+      const n = 2 + (rng() * 3) | 0;
+      for (let i = 0; i < n; i++) {
+        leaves.push({
+          x: x + (rng() - 0.5) * 34, y: y + (rng() - 0.5) * 22,
+          len: 12 + rng() * 16, rot: rng() * Math.PI * 2,
+          color: LEAF_COLORS[(rng() * LEAF_COLORS.length) | 0],
+        });
+      }
+    }
+  }
+  const [cc, cctx] = makeCanvas(size, size);
+  const [ac, actx] = makeCanvas(size, size);
+  actx.fillStyle = '#000'; actx.fillRect(0, 0, size, size);
+  const drawStem = (ctx, style, w) => {
+    ctx.strokeStyle = style; ctx.lineWidth = w; ctx.lineCap = 'round';
+    for (const pts of stems) {
+      ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+      for (const [x, y] of pts) ctx.lineTo(x, y);
+      ctx.stroke();
+    }
+  };
+  drawStem(cctx, '#2c2114', 3); drawStem(actx, '#fff', 3);
+  for (const L of leaves) {
+    const wid = L.len * 0.44;
+    cctx.save(); cctx.translate(L.x, L.y); cctx.rotate(L.rot);
+    traceLeaf(cctx, L.len, wid); cctx.fillStyle = L.color; cctx.fill(); cctx.restore();
+    actx.save(); actx.translate(L.x, L.y); actx.rotate(L.rot);
+    traceLeaf(actx, L.len, wid); actx.fillStyle = '#fff'; actx.fill(); actx.restore();
+  }
+  return { map: toTexture(cc, 1), alphaMap: toTexture(ac, 1, false) };
+}
+
+// ---------- cracked glass (wrecked windshields): RGBA alpha texture ----------
+export function crackedGlassTexture(seed = 59, size = 128) {
+  const [c, ctx] = makeCanvas(size, size);
+  const rng = rand(seed);
+  const cx = size * (0.38 + rng() * 0.2), cy = size * (0.42 + rng() * 0.16);
+  // highlight shards
+  for (let i = 0; i < 7; i++) {
+    const a = rng() * Math.PI * 2, d = 8 + rng() * size * 0.32;
+    ctx.fillStyle = `rgba(175,200,215,${0.05 + rng() * 0.1})`;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(a) * d, cy + Math.sin(a) * d);
+    ctx.lineTo(cx + Math.cos(a + 0.5) * d * 0.7, cy + Math.sin(a + 0.5) * d * 0.7);
+    ctx.closePath(); ctx.fill();
+  }
+  // radial cracks
+  ctx.strokeStyle = 'rgba(215,232,242,0.85)';
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 + rng() * 0.4;
+    let x = cx, y = cy;
+    ctx.lineWidth = 1 + rng() * 0.9;
+    ctx.beginPath(); ctx.moveTo(x, y);
+    const segs = 3 + (rng() * 3) | 0;
+    for (let s = 0; s < segs; s++) {
+      const d = (size * 0.09) * (0.6 + rng() * 0.8);
+      x += Math.cos(a + (rng() - 0.5) * 0.7) * d;
+      y += Math.sin(a + (rng() - 0.5) * 0.7) * d;
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+  // concentric fracture rings
+  for (let r = 0; r < 3; r++) {
+    ctx.strokeStyle = `rgba(205,225,238,${0.5 - r * 0.12})`;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 10 + r * 13, 8 + r * 10, rng() * 0.6, rng() * 2, 3.5 + rng() * 2.4);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+// ---------- puddle alphaMap: soft irregular blob (white = puddle) ----------
+export function puddleAlphaTexture(seed = 61, size = 256) {
+  const [c, ctx] = makeCanvas(size, size);
+  const rng = rand(seed);
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, size, size);
+  const blob = (x, y, r) => {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.62, 'rgba(255,255,255,0.92)');
+    g.addColorStop(0.85, 'rgba(255,255,255,0.45)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(x, y, r, r * (0.6 + rng() * 0.3), rng() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  blob(size / 2, size / 2, size * 0.34);
+  for (let i = 0; i < 7; i++) {
+    const a = rng() * Math.PI * 2, d = size * (0.18 + rng() * 0.2);
+    blob(size / 2 + Math.cos(a) * d, size / 2 + Math.sin(a) * d * 0.8, size * (0.1 + rng() * 0.16));
+  }
+  return toTexture(c, 1, false);
+}
+
+// ============================================================
+// HD texture pack (assets/hd/*.png, ~20 MB edition)
+// When the HD file is reachable (http hosting or inside the APK)
+// it replaces the procedural canvas image at the SAME repeat/
+// colorSpace, so materials only get sharper. Anywhere else (the
+// single-file HTML opened from disk, headless stubs) every
+// candidate 404s quietly and the canvas texture is kept.
+// ============================================================
+export function enhanceWithHD(tex, name) {
+  if (!tex || typeof window === 'undefined' || typeof Image === 'undefined') return tex;
+  const bases = ['assets/hd/', './assets/hd/', 'hd/', './hd/'];
+  let i = 0;
+  const loader = new THREE.TextureLoader();
+  const tryNext = () => {
+    if (i >= bases.length) return;
+    const url = bases[i++] + name + '.png';
+    try {
+      loader.load(url, (t) => {
+        tex.image = t.image;
+        tex.needsUpdate = true;
+      }, undefined, () => tryNext());
+    } catch (e) { tryNext(); }
+  };
+  tryNext();
+  return tex;
+}

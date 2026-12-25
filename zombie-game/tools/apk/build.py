@@ -60,6 +60,13 @@ def run_esbuild():
     shutil.copy(os.path.join(GAME_ROOT, "style.css"), os.path.join(ASSETS, "style.css"))
     for fn in ("logo-web.jpg", "favicon.png"):
         shutil.copy(os.path.join(GAME_ROOT, "assets", fn), os.path.join(ASSETS, fn))
+    # HD texture pack (20 MB edition): copied verbatim; the game loads
+    # them via enhanceWithHD() and falls back to canvas textures if absent
+    hd_dir = os.path.join(GAME_ROOT, "assets", "hd")
+    if os.path.isdir(hd_dir):
+        shutil.copytree(hd_dir, os.path.join(ASSETS, "hd"), dirs_exist_ok=True)
+        hd_bytes = sum(os.path.getsize(os.path.join(hd_dir, f)) for f in os.listdir(hd_dir))
+        print(f"      hd pack: {hd_bytes:,} bytes")
     print(f"[1/4] bundle: {os.path.getsize(os.path.join(ASSETS, 'bundle.js')):,} bytes")
 
 
@@ -75,8 +82,11 @@ def build_unsigned() -> str:
     with zipfile.ZipFile(unsigned, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("AndroidManifest.xml", manifest)
         z.writestr("classes.dex", dex)
-        for fn in sorted(os.listdir(ASSETS)):
-            z.write(os.path.join(ASSETS, fn), f"assets/{fn}")
+        for dirpath, _dirs, files in os.walk(ASSETS):
+            for fn in sorted(files):
+                full = os.path.join(dirpath, fn)
+                arc = "assets/" + os.path.relpath(full, ASSETS).replace(os.sep, "/")
+                z.write(full, arc)
     print(f"[3/4] unsigned apk: {os.path.getsize(unsigned):,} bytes")
     return unsigned
 
@@ -101,6 +111,11 @@ def validate(apk_path: str):
             "assets/logo-web.jpg", "assets/favicon.png",
         ):
             assert required in names, f"missing entry: {required}"
+        hd_dir = os.path.join(GAME_ROOT, "assets", "hd")
+        if os.path.isdir(hd_dir):
+            for fn in sorted(os.listdir(hd_dir)):
+                if fn.endswith(".png"):
+                    assert f"assets/hd/{fn}" in names, f"missing HD texture: assets/hd/{fn}"
         # dex sanity: magic + header consistency
         dex = z.read("classes.dex")
         assert dex[:8] == b"dex\n035\x00", "dex magic"

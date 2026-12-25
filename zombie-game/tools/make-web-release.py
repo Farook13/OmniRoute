@@ -46,6 +46,14 @@ CONTROLS
 NOTE: the normal index.html version loads ES modules, so it must be
 served over http(s) — opening it directly with file:// will NOT work.
 The single-file zombie-shinu.html is the double-click version.
+
+20 MB EDITION: this zip also carries assets/hd/*.png, a high-resolution
+procedural texture pack (ground, road, wall, brick, metal, roof) used by
+the hosted web version and the APK. The single-file HTML generates its
+textures at runtime instead, so it stays light and self-contained.
+The world includes alpha-mapped foliage (leaves, grass, ivy, chain-link
+fences, puddles, cracked glass) and extra procedural modeling (living
+trees, bushes, rubble piles, concrete barriers).
 """
 
 
@@ -120,6 +128,14 @@ def build_zip(single_html: str):
             z.write(os.path.join(GAME_ROOT, rel), arc(rel))
         for rel in ("assets/favicon.png", "assets/logo-web.jpg"):
             z.write(os.path.join(GAME_ROOT, rel), arc(rel))
+        # HD texture pack (20 MB edition) — used by the hosted web version
+        # (and the APK); the single-file HTML falls back to runtime
+        # procedural canvas textures when these files are not beside it
+        hd_dir = os.path.join(GAME_ROOT, "assets", "hd")
+        if os.path.isdir(hd_dir):
+            for fn in sorted(os.listdir(hd_dir)):
+                if fn.endswith(".png"):
+                    z.write(os.path.join(hd_dir, fn), arc(f"assets/hd/{fn}"))
         # lib: three.module.js (the importmap target) imports ./three.core.js
         for fn in ("three.module.js", "three.core.js"):
             z.write(os.path.join(GAME_ROOT, "lib", fn), arc(f"lib/{fn}"))

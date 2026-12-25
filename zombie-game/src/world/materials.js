@@ -8,13 +8,15 @@ import * as THREE from 'three';
 import {
   groundTexture, roadTexture, wallTexture, brickTexture, metalTexture,
   facadeTexture, roadRoughnessTexture, normalFromTexture,
+  leafTextures, grassTextures, chainlinkTextures, ivyTextures,
+  crackedGlassTexture, enhanceWithHD,
 } from './textures.js';
 
 export function createMaterials() {
   const std = (opts) => new THREE.MeshStandardMaterial(opts);
 
   // ----- roads: wet asphalt + puddle roughness + grain normal -----
-  const roadMap = roadTexture(21);
+  const roadMap = enhanceWithHD(roadTexture(21), 'road');
   const road = std({
     map: roadMap,
     normalMap: normalFromTexture(roadMap, 1.8),
@@ -26,7 +28,7 @@ export function createMaterials() {
   });
 
   // ----- ground: dead grass / dirt -----
-  const groundMap = groundTexture(7);
+  const groundMap = enhanceWithHD(groundTexture(7), 'ground');
   const ground = std({
     map: groundMap,
     normalMap: normalFromTexture(groundMap, 1.2),
@@ -37,7 +39,7 @@ export function createMaterials() {
   });
 
   // ----- plaster / concrete wall -----
-  const wallMap = wallTexture(5);
+  const wallMap = enhanceWithHD(wallTexture(5), 'wall');
   const wall = std({
     map: wallMap,
     normalMap: normalFromTexture(wallMap, 1.4),
@@ -47,7 +49,7 @@ export function createMaterials() {
   });
 
   // ----- brick: real mortar relief -----
-  const brickMap = brickTexture(11);
+  const brickMap = enhanceWithHD(brickTexture(11), 'brick');
   const brick = std({
     map: brickMap,
     normalMap: normalFromTexture(brickMap, 2.6),
@@ -57,7 +59,7 @@ export function createMaterials() {
   });
 
   // ----- rusted metal: dents + rust patches -----
-  const metalMap = metalTexture(31);
+  const metalMap = enhanceWithHD(metalTexture(31), 'metal');
   const metal = std({
     map: metalMap,
     normalMap: normalFromTexture(metalMap, 1.2),
@@ -77,10 +79,58 @@ export function createMaterials() {
     }));
 
   // ----- shared smalls -----
-  const roof = std({ color: 0x1c1f22, roughness: 0.95, envMapIntensity: 0.4 });
+  const roof = std({
+    map: enhanceWithHD(metalTexture(77), 'roof'),
+    color: 0x666c70, roughness: 0.92, metalness: 0.25, envMapIntensity: 0.5,
+  });
   const wood = std({ color: 0x54402a, roughness: 0.95, envMapIntensity: 0.4 });
   const stone = std({ color: 0x4a4a48, roughness: 1, envMapIntensity: 0.4 });
   const darkMetal = std({ color: 0x22252a, roughness: 0.7, metalness: 0.5, envMapIntensity: 1.0 });
 
-  return { road, ground, wall, brick, metal, facade, roof, wood, stone, darkMetal };
+  // ----- alpha-mapped foliage & cutout surfaces (20 MB edition) -----
+  // Real alphaMap + alphaTest cutout: the alpha channel is generated
+  // together with the color map, so leaves/grass/fence wires clip
+  // cleanly without transparent-sort artifacts or depth writes off.
+  const leaf = leafTextures(41);
+  const leafMat = std({
+    map: leaf.map, alphaMap: leaf.alphaMap, color: 0xc9d4be,
+    alphaTest: 0.38, side: THREE.DoubleSide,
+    roughness: 1, metalness: 0, envMapIntensity: 0.45,
+  });
+  // solid canopy/bush blobs reuse the leaf color map at higher repeat
+  const foliageMap = leaf.map.clone();
+  foliageMap.repeat.set(3, 3);
+  foliageMap.needsUpdate = true;
+  const foliage = std({ map: foliageMap, color: 0xb2bfa2, roughness: 1, envMapIntensity: 0.45 });
+
+  const grass = grassTextures(43);
+  const grassMat = std({
+    map: grass.map, alphaMap: grass.alphaMap, color: 0x8b987c,
+    alphaTest: 0.3, side: THREE.DoubleSide,
+    roughness: 1, metalness: 0, envMapIntensity: 0.3,
+  });
+
+  const chain = chainlinkTextures(47);
+  const chainlink = std({
+    map: chain.map, alphaMap: chain.alphaMap,
+    alphaTest: 0.32, side: THREE.DoubleSide,
+    roughness: 0.55, metalness: 0.65, envMapIntensity: 0.9,
+  });
+
+  const iv = ivyTextures(53);
+  const ivy = std({
+    map: iv.map, alphaMap: iv.alphaMap,
+    alphaTest: 0.3, side: THREE.DoubleSide,
+    roughness: 1, metalness: 0, envMapIntensity: 0.3,
+  });
+
+  const crackedGlass = std({
+    map: crackedGlassTexture(59), transparent: true, alphaTest: 0.06,
+    roughness: 0.12, metalness: 0.1, envMapIntensity: 1.3, depthWrite: false,
+  });
+
+  return {
+    road, ground, wall, brick, metal, facade, roof, wood, stone, darkMetal,
+    leaf: leafMat, foliage, grass: grassMat, chainlink, ivy, crackedGlass,
+  };
 }

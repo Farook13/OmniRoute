@@ -72,5 +72,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`Zombie Survival server running at http://${HOST}:${PORT}`);
+  console.log(`Zombie Shinu server running at http://${HOST}:${PORT}`);
 });

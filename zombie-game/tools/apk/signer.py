@@ -46,7 +46,7 @@ def generate_keypair(outdir: str) -> tuple[str, str]:
                 "openssl", "req", "-x509", "-newkey", "rsa:2048",
                 "-keyout", key, "-out", cert,
                 "-days", "7300", "-nodes",
-                "-subj", "/CN=NIGHTFALL/O=Nightfall Build/C=US",
+                "-subj", "/CN=Zombie Shinu/O=Zombie Shinu Build/C=US",
             ],
             check=True, capture_output=True,
         )
@@ -63,7 +63,7 @@ def sign_apk(unsigned_apk: str, signed_apk: str) -> None:
         entries = [(i.filename, zin.read(i.filename)) for i in zin.infolist()]
 
     # ---- MANIFEST.MF ----
-    mf = b"Manifest-Version: 1.0\r\nCreated-By: NIGHTFALL Build\r\n\r\n"
+    mf = b"Manifest-Version: 1.0\r\nCreated-By: Zombie Shinu Build\r\n\r\n"
     sections = {}
     for name, data in entries:
         sec = _section(name, _b64sha256(data))
@@ -73,7 +73,7 @@ def sign_apk(unsigned_apk: str, signed_apk: str) -> None:
     # ---- CERT.SF ----
     sf = (
         b"Signature-Version: 1.0\r\n"
-        b"Created-By: NIGHTFALL Build\r\n"
+        b"Created-By: Zombie Shinu Build\r\n"
         + _wrap("SHA-256-Digest-Manifest: " + _b64sha256(mf))
         + b"\r\n"
     )

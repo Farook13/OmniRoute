@@ -1,4 +1,4 @@
-# 🧟 NIGHTFALL — Zombie Survival
+# 🧟 Zombie Shinu — Zombie Survival
 
 A realistic 3D first-person zombie survival game that runs entirely in the
 browser — **zero external assets, zero CDNs**. Every texture, sound, model and
@@ -58,15 +58,15 @@ engine disables antialiasing and caps pixel ratio to keep the frame rate up.
 
 ### 🤖 Android APK
 
-A ready-to-install build lives at **`dist/nightfall.apk`** (~270 KB, fully
+A ready-to-install build lives at **`dist/zombie-shinu.apk`** (~270 KB, fully
 offline — the game is bundled inside as WebView assets):
 
 ```bash
-adb install dist/nightfall.apk        # or copy the file to your phone
+adb install dist/zombie-shinu.apk        # or copy the file to your phone
 ```
 
 On the phone: open the file → allow "install unknown apps" for your file
-manager → install → tap **NIGHTFALL**. It locks to landscape and opens the
+manager → install → tap **Zombie Shinu**. It locks to landscape and opens the
 same touch-controls game. No network access is required at runtime.
 
 Rebuild it any time (no Android SDK needed — the APK is assembled and

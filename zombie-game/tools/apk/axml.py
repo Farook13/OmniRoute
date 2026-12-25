@@ -231,7 +231,7 @@ class AxmlBuilder:
 
 
 def build_nightfall_manifest() -> bytes:
-    """The NIGHTFALL launcher manifest."""
+    """The Zombie Shinu launcher manifest."""
     b = AxmlBuilder()
     b.start(None, "manifest", [
         (None, "package", TYPE_STRING, 0, "com.nightfall.app"),
@@ -248,7 +248,7 @@ def build_nightfall_manifest() -> bytes:
     ])
     b.end(None, "uses-permission")
     b.start(None, "application", [
-        (ANDROID_NS, "label", TYPE_STRING, 0, "NIGHTFALL"),
+        (ANDROID_NS, "label", TYPE_STRING, 0, "Zombie Shinu"),
         (ANDROID_NS, "theme", TYPE_REFERENCE, STYLE_FULLSCREEN),
     ])
     b.start(None, "activity", [

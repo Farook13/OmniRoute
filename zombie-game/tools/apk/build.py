@@ -1,4 +1,4 @@
-"""Build NIGHTFALL.apk — pure-Python APK build (no Android SDK required).
+"""Build zombie-shinu.apk — pure-Python APK build (no Android SDK required).
 
 Steps:
   1. esbuild: bundle src/main.js (+ vendored three.js) into a classic IIFE
@@ -21,7 +21,7 @@ GAME_ROOT = os.path.dirname(os.path.dirname(HERE))  # zombie-game/
 BUILD = os.path.join(GAME_ROOT, "build", "apk")
 ASSETS = os.path.join(BUILD, "assets")
 DIST = os.path.join(GAME_ROOT, "dist")
-APK = os.path.join(DIST, "nightfall.apk")
+APK = os.path.join(DIST, "zombie-shinu.apk")
 
 sys.path.insert(0, HERE)
 from axml import build_nightfall_manifest  # noqa: E402
@@ -66,7 +66,7 @@ def build_unsigned() -> str:
     open(os.path.join(BUILD, "classes.dex"), "wb").write(dex)
     print(f"[2/4] manifest: {len(manifest):,} bytes | dex: {len(dex):,} bytes")
 
-    unsigned = os.path.join(BUILD, "nightfall-unsigned.apk")
+    unsigned = os.path.join(BUILD, "zombie-shinu-unsigned.apk")
     with zipfile.ZipFile(unsigned, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("AndroidManifest.xml", manifest)
         z.writestr("classes.dex", dex)

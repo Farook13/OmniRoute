@@ -10,10 +10,10 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
 // procedural viewmodels
 // -----------------------------------------------------------
 function metal(color, rough = 0.45, metal = 0.75) {
-  const m = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
+  const m = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, envMapIntensity: 0.35 });
   // self-illumination: viewmodels must stay readable at night
-  m.emissive = new THREE.Color(color).multiplyScalar(0.9);
-  m.emissiveIntensity = 1.4;
+  m.emissive = new THREE.Color(color).multiplyScalar(0.5);
+  m.emissiveIntensity = 0.3;
   return m;
 }
 function box(w, h, d, mat, x = 0, y = 0, z = 0) {
@@ -22,12 +22,32 @@ function box(w, h, d, mat, x = 0, y = 0, z = 0) {
   return m;
 }
 
+// stylized gloved hand gripping the weapon (palm + curled fingers + thumb)
+function gloveHand() {
+  const g = new THREE.Group();
+  const glove = new THREE.MeshStandardMaterial({ color: 0x2e2a25, roughness: 0.95, metalness: 0.0, emissive: 0x141210, emissiveIntensity: 0.25 });
+  const palm = box(0.075, 0.115, 0.085, glove, 0, -0.015, 0.012);
+  palm.rotation.x = 0.18;
+  g.add(palm);
+  for (let i = 0; i < 3; i++) {
+    const f = new THREE.Mesh(new THREE.CylinderGeometry(0.0155, 0.0145, 0.08, 8), glove);
+    f.rotation.x = Math.PI / 2.3;
+    f.position.set(-0.023 + i * 0.023, 0.042, -0.018);
+    g.add(f);
+  }
+  const thumb = box(0.03, 0.075, 0.034, glove, -0.047, 0.005, -0.005);
+  thumb.rotation.z = 0.35;
+  thumb.rotation.x = 0.25;
+  g.add(thumb);
+  return g;
+}
+
 function buildViewModel(key) {
   const g = new THREE.Group();
   const dark = metal(0x1c1e22, 0.5, 0.8);
-  const steel = metal(0x33363b, 0.35, 0.9);
+  const steel = metal(0x26282c, 0.35, 0.9);
   const wood = new THREE.MeshStandardMaterial({
-    color: 0x4a3020, roughness: 0.9, emissive: 0x35220f, emissiveIntensity: 1.4,
+    color: 0x4a3020, roughness: 0.9, emissive: 0x35220f, emissiveIntensity: 0.5,
   });
   const polymer = metal(0x23262a, 0.7, 0.2);
 
@@ -37,6 +57,7 @@ function buildViewModel(key) {
     const grip = box(0.065, 0.17, 0.09, polymer, 0, -0.08, 0.02);
     grip.rotation.x = -0.22;
     g.add(grip);
+    const ph1 = gloveHand(); ph1.position.set(0, -0.075, 0.03); ph1.rotation.x = -0.22; g.add(ph1);
     g.add(box(0.05, 0.04, 0.14, dark, 0, -0.02, 0.0));             // frame
     g.add(box(0.012, 0.03, 0.02, steel, 0, 0.075, -0.22));         // front sight
     g.add(box(0.05, 0.02, 0.02, steel, 0, 0.072, 0.02));           // rear sight
@@ -46,8 +67,10 @@ function buildViewModel(key) {
     g.add(box(0.06, 0.055, 0.6, dark, 0, -0.03, -0.16));           // tube mag
     g.add(box(0.075, 0.1, 0.2, wood, 0, -0.02, 0.16));             // stock
     g.add(box(0.07, 0.06, 0.16, wood, 0, -0.04, -0.05));           // pump
+    const phF = gloveHand(); phF.position.set(0, -0.085, -0.05); phF.rotation.x = Math.PI * 0.92; g.add(phF);
     g.add(box(0.014, 0.035, 0.02, steel, 0, 0.075, -0.52));        // bead sight
     g.add(box(0.05, 0.09, 0.06, dark, 0, -0.08, 0.05));            // trigger area
+    const ph2 = gloveHand(); ph2.position.set(0, -0.085, 0.055); g.add(ph2);
     g.userData.muzzle = V(0, 0.03, -0.57);
   } else if (key === 'smg') {
     g.add(box(0.07, 0.09, 0.4, polymer, 0, 0.02, -0.08));          // body
@@ -57,6 +80,7 @@ function buildViewModel(key) {
     g.add(mag);
     g.add(box(0.06, 0.05, 0.14, polymer, 0, 0.0, 0.16));           // stock
     g.add(box(0.05, 0.035, 0.07, dark, 0, -0.04, 0.06));           // grip
+    const ph3 = gloveHand(); ph3.position.set(0, -0.055, 0.065); g.add(ph3);
     g.add(box(0.012, 0.03, 0.02, steel, 0, 0.075, -0.36));         // sight
     g.add(box(0.06, 0.02, 0.02, steel, 0, 0.07, -0.02));           // rear sight
     g.userData.muzzle = V(0, 0.03, -0.41);
@@ -66,6 +90,7 @@ function buildViewModel(key) {
     const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.07, 12), steel);
     cyl.rotation.z = Math.PI / 2; cyl.position.set(0, 0.0, -0.16); g.add(cyl);
     const grip = box(0.06, 0.16, 0.085, wood, 0, -0.09, -0.02); grip.rotation.x = 0.35; g.add(grip);
+    const ph4 = gloveHand(); ph4.position.set(0, -0.085, -0.012); ph4.rotation.x = 0.35; g.add(ph4);
     g.add(box(0.012, 0.03, 0.02, steel, 0, 0.07, -0.4));
     g.userData.muzzle = V(0, 0.02, -0.44);
   } else if (key === 'sniper') {
@@ -75,6 +100,7 @@ function buildViewModel(key) {
     g.add(box(0.04, 0.04, 0.08, dark, 0, 0.035, -0.86));
     const smag = box(0.045, 0.11, 0.08, dark, 0, -0.08, -0.18); smag.rotation.x = 0.08; g.add(smag);
     g.add(box(0.05, 0.035, 0.07, dark, 0, -0.045, 0.05));
+    const ph5 = gloveHand(); ph5.position.set(0, -0.055, 0.055); g.add(ph5);
     g.add(box(0.04, 0.025, 0.16, dark, 0, 0.08, -0.14));
     const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.24, 12), dark);
     scope.rotation.x = Math.PI / 2; scope.position.set(0, 0.115, -0.16); g.add(scope);
@@ -93,6 +119,7 @@ function buildViewModel(key) {
     const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.075, 16), dark);
     drum.rotation.z = Math.PI / 2; drum.position.set(0, -0.09, -0.18); g.add(drum);
     const grip = box(0.055, 0.12, 0.07, polymer, 0, -0.09, 0.08); grip.rotation.x = 0.3; g.add(grip);
+    const ph6 = gloveHand(); ph6.position.set(0, -0.085, 0.085); ph6.rotation.x = 0.3; g.add(ph6);
     g.add(box(0.065, 0.08, 0.16, polymer, 0, 0.01, 0.2));
     g.add(box(0.05, 0.02, 0.22, dark, 0, 0.105, -0.1));
     g.userData.muzzle = V(0, 0.03, -0.84);
@@ -101,7 +128,7 @@ function buildViewModel(key) {
     const black = metal(0x17181b, 0.55, 0.6);
     const glass = new THREE.MeshStandardMaterial({
       color: 0x27405a, roughness: 0.15, metalness: 0.9,
-      emissive: 0x1a2c40, emissiveIntensity: 1.3,
+      emissive: 0x1a2c40, emissiveIntensity: 0.9,
     });
     // receiver + top rail
     g.add(box(0.07, 0.1, 0.44, tan, 0, 0.02, -0.1));
@@ -132,6 +159,8 @@ function buildViewModel(key) {
     const grip = box(0.05, 0.12, 0.07, black, 0, -0.07, 0.1);
     grip.rotation.x = 0.25;
     g.add(grip);
+    const ph7 = gloveHand(); ph7.position.set(0, -0.065, 0.108); ph7.rotation.x = 0.25; g.add(ph7);
+    const ph8 = gloveHand(); ph8.position.set(0, -0.038, -0.38); ph8.rotation.x = Math.PI * 0.92; g.add(ph8);
     // folding stock + buttpad
     g.add(box(0.06, 0.08, 0.16, tan, 0, 0.02, 0.2));
     g.add(box(0.055, 0.1, 0.045, black, 0, 0.0, 0.29));
@@ -182,7 +211,7 @@ export class WeaponSystem {
     camera.add(this.vmRoot);
 
     // dedicated fill light so the gun stays readable at night
-    this.vmLight = new THREE.PointLight(0xfff1de, 5, 3, 1.2);
+    this.vmLight = new THREE.PointLight(0xfff1de, 0.7, 3, 1.2);
     this.vmLight.position.set(0.14, 0.1, -0.12);
     camera.add(this.vmLight);
     this.models = {};

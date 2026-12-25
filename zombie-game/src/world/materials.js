@@ -25,7 +25,7 @@ export function createMaterials() {
     roughness: 1.0,
     metalness: 0.06,
     color: 0x8a8f94,
-    envMapIntensity: 1.1,
+    envMapIntensity: 1.65,
   });
 
   // ----- ground: dead grass / dirt -----
@@ -36,7 +36,7 @@ export function createMaterials() {
     roughness: 1,
     metalness: 0,
     color: 0x9aa08e,
-    envMapIntensity: 0.35,
+    envMapIntensity: 0.55,
   });
 
   // ----- plaster / concrete wall -----
@@ -85,7 +85,7 @@ export function createMaterials() {
     color: 0x666c70, roughness: 0.92, metalness: 0.25, envMapIntensity: 0.5,
   });
   const wood = std({ map: enhanceWithHD(metalTexture(55), 'wood'), color: 0x9a7a58, roughness: 0.95, envMapIntensity: 0.4 });
-  const stone = std({ map: enhanceWithHD(wallTexture(23), 'concrete'), color: 0x8f8f8a, roughness: 1, envMapIntensity: 0.45 });
+  const stone = std({ map: enhanceWithHD(wallTexture(23), 'concrete'), color: 0x6e6960, roughness: 1, envMapIntensity: 0.45 });
   const darkMetal = std({ color: 0x22252a, roughness: 0.7, metalness: 0.5, envMapIntensity: 1.0 });
 
   // ----- alpha-mapped foliage & cutout surfaces (20 MB edition) -----

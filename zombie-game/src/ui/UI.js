@@ -2,9 +2,21 @@
 // NIGHTFALL — HUD & menu bindings
 // ============================================================
 
-import { ACHIEVEMENTS } from '../systems/Profile.js';
+import { ACHIEVEMENTS, SKILL_MAX, UPGRADE_MAX } from '../systems/Profile.js';
+import { WEAPONS } from '../config.js';
 
 const $ = (id) => document.getElementById(id);
+
+// weapon silhouettes for the HUD panel (muzzle-left, like the reference mockup)
+const WEAPON_SVG = {
+  pistol: '<svg viewBox="0 0 120 40" fill="currentColor" aria-hidden="true"><path d="M10 6h6v4h-6zM8 10h70v7H68l8 5-2 5-9-2 3 13H56l-3-13H44l-7-7H8z"/></svg>',
+  shotgun: '<svg viewBox="0 0 120 40" fill="currentColor" aria-hidden="true"><path d="M4 13h84v5H72l24 5-5 6-23-5-2 6h-9l1-9H34l-8-2H4zM28 21h15v5H28z"/></svg>',
+  smg: '<svg viewBox="0 0 120 40" fill="currentColor" aria-hidden="true"><path d="M4 15h8v5H4zM14 12h54v8h-8l6 5-10 2 2 11H48l-4-11H34l-6-7H14zM68 14h14v5H68z"/></svg>',
+  rifle: '<svg viewBox="0 0 120 40" fill="currentColor" aria-hidden="true"><path d="M36 7h24v5H36zM6 12h70v6H66l8 6-12 2 2 12H53l-3-12H36l-8-7H6z"/></svg>',
+  revolver: '<svg viewBox="0 0 120 40" fill="currentColor" aria-hidden="true"><path d="M6 10h58v6h-8l7 4a8 8 0 0 1-12 6l2 12H43l-3-13H28l-9-8H6z"/></svg>',
+  sniper: '<svg viewBox="0 0 120 40" fill="currentColor" aria-hidden="true"><path d="M30 8h28v5H30zM2 15h86v4H76l24 5-6 5-24-5-2 6h-9l2-9H26l-10-2H2z"/></svg>',
+  lmg: '<svg viewBox="0 0 120 40" fill="currentColor" aria-hidden="true"><path d="M8 10h64v8h-8l16 5-8 6-16-5 8 12H50l-5-11H34l-8-7H8z"/><circle cx="47" cy="27" r="7"/></svg>',
+};
 
 export class UI {
   constructor() {
@@ -42,6 +54,9 @@ export class UI {
       campaignStatus: $('campaign-status'),
       achievements: $('achievements'), achList: $('ach-list'),
       dailyLabel: $('daily-label'),
+      weaponIcon: $('weapon-icon'),
+      staminaNum: $('stamina-num'),
+      inventory: $('inventory'), invBody: $('inv-body'),
       controls: $('controls'),
       settings: $('settings'),
       workshop: $('workshop'),
@@ -168,16 +183,48 @@ export class UI {
   hideAchievements() { this.el.achievements.classList.add('hidden'); }
   setDailyLabel(txt) { if (this.el.dailyLabel) this.el.dailyLabel.textContent = txt; }
 
+  setWeaponIcon(key) {
+    if (!this.el.weaponIcon) return;
+    this.el.weaponIcon.innerHTML = WEAPON_SVG[key] || WEAPON_SVG.pistol;
+  }
+
+  showInventory(profile) {
+    const p = profile.data;
+    const owned = new Set(['pistol', 'smg', ...p.ownedWeapons]);
+    const order = ['pistol', 'shotgun', 'smg', 'rifle', 'revolver', 'sniper', 'lmg'];
+    const pips = (n) => '●'.repeat(n) + '○'.repeat(UPGRADE_MAX - n);
+    const wRows = order.map(k => {
+      const u = profile.upg(k);
+      const locked = !owned.has(k);
+      return `<div class="inv-row ${locked ? 'locked' : ''}"><span class="inv-name">${WEAPONS[k].name}</span><span class="inv-state">${locked ? `🔒 ${profile.weaponPrice(k)} scrap — buy in SHOP` : `DMG ${pips(u.dmg)} · MAG ${pips(u.mag)} · REL ${pips(u.rel)}`}</span></div>`;
+    }).join('');
+    const skRow = (label, v) => `<div class="inv-row"><span class="inv-name">${label}</span><span class="inv-state">${'●'.repeat(v)}${'○'.repeat(SKILL_MAX - v)}</span></div>`;
+    this.el.invBody.innerHTML = `
+      <div class="inv-head">LEVEL ${p.level} · ${p.scrap} SCRAP · ${p.skillPoints} SKILL PT${p.skillPoints === 1 ? '' : 'S'} AVAILABLE</div>
+      <div class="inv-sub">WEAPONS</div>${wRows}
+      <div class="inv-sub">SKILLS</div>
+      ${skRow('COMBAT', p.skills.combat)}${skRow('SURVIVAL', p.skills.survival)}${skRow('SCAVENGE', p.skills.scavenge)}
+      <div class="inv-sub">COMBAT RECORD</div>
+      <div class="inv-stats">
+        <span>KILLS <b>${p.stats.kills}</b></span><span>HEADSHOTS <b>${p.stats.headshots}</b></span>
+        <span>BEST WAVE <b>${p.stats.bestWave}</b></span><span>BOSSES <b>${p.stats.bossKills || 0}</b></span>
+        <span>MISSIONS <b>${p.stats.missionsDone}</b></span><span>CAMPAIGN <b>${profile.campaignStatus() || '—'}</b></span>
+      </div>`;
+    this.el.inventory.classList.remove('hidden');
+  }
+  hideInventory() { this.el.inventory.classList.add('hidden'); }
+
   // ---------- HUD updates ----------
   setHealth(hp, max = 100) {
     const k = Math.max(0, hp / max);
     this.el.healthFill.style.width = `${k * 100}%`;
     this.el.healthFill.classList.toggle('low', k < 0.3);
-    this.el.healthNum.textContent = Math.ceil(hp);
+    this.el.healthNum.textContent = `${Math.ceil(hp)} / ${Math.ceil(max)}`;
   }
 
   setStamina(v, max = 100) {
     this.el.staminaFill.style.width = `${Math.max(0, v / max) * 100}%`;
+    if (this.el.staminaNum) this.el.staminaNum.textContent = `${Math.ceil(Math.max(0, v))} / ${Math.ceil(max)}`;
   }
 
   setAmmo(mag, reserve, weaponName) {

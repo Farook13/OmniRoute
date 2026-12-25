@@ -40,60 +40,54 @@
       <div class="wave-sub" id="wave-sub">Survive.</div>
     </div>
 
-    <!-- top left: score / combo -->
+    <!-- top-left: minimap + stat bar + portrait vitals -->
     <div id="top-left">
-      <div class="stat-box">
-        <div class="stat-label">SCORE</div>
-        <div class="stat-value" id="score">0</div>
-      </div>
-      <div class="stat-box hidden" id="combo-box">
-        <div class="stat-label">COMBO</div>
-        <div class="stat-value" id="combo">x1</div>
-      </div>
-      <div class="stat-box">
-        <div class="stat-label">KILLS</div>
-        <div class="stat-value" id="kills">0</div>
-      </div>
-      <div class="stat-box">
-        <div class="stat-label">LEVEL</div>
-        <div class="stat-value" id="profile-level">1</div>
-      </div>
-      <div class="stat-box">
-        <div class="stat-label">SCRAP ◆</div>
-        <div class="stat-value" id="scrap">0</div>
+      <div id="minimap-wrap"><div class="minimap-n">N</div><canvas id="minimap" width="150" height="150"></canvas></div>
+      <div id="tl-right">
+        <div id="statbar">
+          <div class="stat-item"><span class="stat-ico ico-score">★</span><span class="stat-label">SCORE</span><span class="stat-value" id="score">0</span></div>
+          <div class="stat-item"><span class="stat-ico ico-kills">☠</span><span class="stat-label">KILLS</span><span class="stat-value" id="kills">0</span></div>
+          <div class="stat-item"><span class="stat-ico ico-level">▮▮▮</span><span class="stat-label">LEVEL</span><span class="stat-value" id="profile-level">1</span></div>
+          <div class="stat-item"><span class="stat-ico ico-scrap">⚙</span><span class="stat-label">SCRAP</span><span class="stat-value" id="scrap">0</span><button id="btn-scrap-plus" class="scrap-plus" title="Workshop — spend scrap">+</button></div>
+        </div>
+        <div class="stat-box hidden" id="combo-box"><span class="stat-label">COMBO</span> <span class="stat-value" id="combo">x1</span></div>
+        <div id="vitals">
+          <div class="portrait" id="portrait"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" fill="#23262d"/><rect x="6" y="19" width="36" height="10" rx="4" fill="#434a54"/><circle cx="17" cy="24" r="2.6" fill="#e8eef4"/><circle cx="31" cy="24" r="2.6" fill="#e8eef4"/></svg></div>
+          <div class="vitalbars">
+            <div class="vital-row"><span class="vital-ico hp-ico">♥</span><div id="health-bar"><div id="health-fill"></div></div><span id="health-num">100 / 100</span></div>
+            <div class="vital-row"><span class="vital-ico st-ico">⚡</span><div id="stamina-bar"><div id="stamina-fill"></div></div><span id="stamina-num">100 / 100</span></div>
+            <div id="xp-row"><div id="xp-fill"></div></div>
+          </div>
+        </div>
       </div>
     </div>
 
-    <!-- top right: objectives -->
+    <!-- top-center logo -->
+    <div id="logo-hud">ZOMBIE <span>SHINU</span></div>
+
+    <!-- top-right: action buttons + weapon panel + objectives -->
     <div id="top-right">
+      <div id="hud-actions">
+        <button class="hud-btn" id="btn-shop" title="Workshop — buy &amp; upgrade weapons"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 18c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm10 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zM1 2v2h2l3.6 7.6-1.4 2.4c-.2.3-.2.6-.2 1 0 1.1.9 2 2 2h12v-2H7.4c-.1 0-.3-.1-.3-.2l.1-.2.9-1.6h7.5c.8 0 1.4-.4 1.8-1l3.5-6.5c.1-.1.1-.3.1-.4 0-.6-.5-1-1-1H5.2L4.2 2H1z"/></svg><span>SHOP</span></button>
+        <button class="hud-btn" id="btn-inventory" title="Inventory &amp; profile"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10 4h4v2h-4zM4 7h16a1 1 0 0 1 1 1v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a1 1 0 0 1 1-1zm0 5v7h16v-7H4z"/></svg><span>INV</span></button>
+        <button class="hud-btn" id="btn-hud-settings" title="Settings">⚙<span>SET</span></button>
+        <button class="hud-btn" id="btn-hud-pause" title="Pause"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg><span>PAUSE</span></button>
+      </div>
+      <div id="weapon-panel">
+        <div id="weapon-icon"></div>
+        <div id="weapon-panel-text">
+          <div id="weapon-name">M9 PISTOL</div>
+          <div id="ammo-row"><span class="ammo-bullets">▮▮▮</span><span id="ammo-mag">12</span><span class="ammo-sep">/</span><span id="ammo-reserve">60</span></div>
+        </div>
+      </div>
+      <div id="weapon-slots"></div>
       <div class="objective" id="objective">Survive the night.</div>
       <div class="zombie-count" id="zombie-count"></div>
       <div class="mission hidden" id="mission"></div>
-      <canvas id="minimap" width="150" height="150"></canvas>
     </div>
 
     <!-- kill feed -->
     <div id="killfeed"></div>
-
-    <!-- bottom left: health + stamina -->
-    <div id="bottom-left">
-      <div id="health-row">
-        <div class="hb-icon">+</div>
-        <div id="health-bar"><div id="health-fill"></div></div>
-        <div id="health-num">100</div>
-      </div>
-      <div id="stamina-row"><div id="stamina-fill"></div></div>
-      <div id="xp-row"><div id="xp-fill"></div></div>
-    </div>
-
-    <!-- bottom right: weapon + ammo -->
-    <div id="bottom-right">
-      <div id="weapon-name">M9 PISTOL</div>
-      <div id="ammo-row">
-        <span id="ammo-mag">12</span><span class="ammo-sep">/</span><span id="ammo-reserve">60</span>
-      </div>
-      <div id="weapon-slots"></div>
-    </div>
 
     <!-- interaction prompts -->
     <div id="prompt" class="hidden"></div>
@@ -308,19 +302,31 @@
     </div>
   </div>
 
+  <!-- ============ INVENTORY ============ -->
+  <div id="inventory" class="overlay hidden">
+    <div class="panel ach-panel">
+      <h2>🎒 INVENTORY</h2>
+      <div id="inv-body" class="inv-body"></div>
+      <div class="menu-buttons">
+        <button id="btn-inv-close" class="btn btn-primary">CLOSE</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ============ TOUCH CONTROLS (mobile) ============ -->
   <div id="touch-ui">
     <!-- floating movement joystick -->
-    <div id="t-joy" class="hidden"><div id="t-joy-knob"></div></div>
+    <div id="t-joy" class="hidden"><span class="joy-a ja-up">▲</span><span class="joy-a ja-down">▼</span><span class="joy-a ja-left">◀</span><span class="joy-a ja-right">▶</span><div id="t-joy-knob"></div></div>
 
     <!-- action cluster (right thumb) -->
-    <button id="t-fire" class="t-btn t-fire" aria-label="Fire">●</button>
+    <button id="t-fire" class="t-btn t-fire" aria-label="Fire"><svg viewBox="0 0 24 24" width="36" height="36" fill="currentColor" aria-hidden="true"><path d="M12 1 L15.5 8.5 L15.5 14 L8.5 14 L8.5 8.5 Z M8.5 14 L15.5 14 L14.2 23 L9.8 23 Z"/></svg></button>
     <button id="t-jump" class="t-btn" aria-label="Jump">▲</button>
     <button id="t-ads" class="t-btn" aria-label="Aim">◎</button>
     <button id="t-reload" class="t-btn" aria-label="Reload">R</button>
     <button id="t-crouch" class="t-btn" aria-label="Crouch">▼</button>
     <button id="t-melee" class="t-btn" aria-label="Melee">✚</button>
-    <button id="t-vehicle" class="t-btn" aria-label="Enter/exit vehicle">🚗</button>
+    <button id="t-vehicle" class="t-btn" aria-label="Enter/exit vehicle"><svg viewBox="0 0 24 24" width="27" height="27" fill="currentColor" aria-hidden="true"><path d="M4 15.5l1.7-5.1A2 2 0 0 1 7.6 9h8.8a2 2 0 0 1 1.9 1.4L20 15.5V20h-2.6v-2.2H6.6V20H4zM7.6 13.2A1.8 1.8 0 1 0 7.6 16.8a1.8 1.8 0 0 0 0-3.6zm8.8 0a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6z"/></svg></button>
+    <button id="t-sprint" class="t-btn" aria-label="Sprint">»</button>
 
     <!-- weapon picker -->
     <div id="t-weapons">

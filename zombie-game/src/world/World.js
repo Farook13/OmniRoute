@@ -132,10 +132,10 @@ export class World {
     // moon
     const moonTex = glowSprite('rgba(235,240,255,1)', 'rgba(180,200,255,0)');
     const moon = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: moonTex, color: 0xdfe9ff, transparent: true, opacity: 0.95, fog: false, depthWrite: false,
+      map: moonTex, color: 0xdfe9ff, transparent: true, opacity: 0.85, fog: false, depthWrite: false,
     }));
-    moon.scale.set(36, 36, 1);
-    moon.position.set(-160, 130, -230);
+    moon.scale.set(42, 42, 1);
+    moon.position.set(-120, 118, 250);
     s.add(moon);
     // broad atmospheric halo around the moon
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -320,6 +320,9 @@ export class World {
     ];
     for (const [x, z, rot, drv] of carSpots) this._wreckedCar(x, z, rot, !!drv);
 
+    // ----- watchtower landmark -----
+    this._watchtower(20, 38);
+
     // ----- fences (low, walk-over-blocker) -----
     this._fenceRun(-76, -60, -76, 60);
     this._fenceRun(76, -60, 76, 60);
@@ -411,6 +414,58 @@ export class World {
     this._lightPool(x, z, 4.5, 0xff7a2a, 0.5);
 
     this.fireEmitters.push({ x, y: 1.05, z, kind: 'barrel' });
+  }
+
+  // watchtower landmark: timber legs, lit cabin, blinking beacon
+  _watchtower(x, z) {
+    const g = new THREE.Group();
+    const woodM = this.mats.wood;
+    const darkM = this.mats.darkMetal;
+    for (const [lx, lz] of [[-1.5, -1.5], [1.5, -1.5], [-1.5, 1.5], [1.5, 1.5]]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.32, 9, 0.32), woodM);
+      leg.position.set(lx * 0.82, 4.5, lz * 0.82);
+      leg.rotation.z = -lx * 0.045;
+      leg.rotation.x = lz * 0.045;
+      g.add(leg);
+    }
+    for (const y of [2.2, 5.2]) {
+      const off = y > 4 ? 0.5 : 0;
+      const brN = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.18, 0.14), woodM);
+      brN.position.set(0, y, -1.32 + off); g.add(brN);
+      const brS = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.18, 0.14), woodM);
+      brS.position.set(0, y, 1.32 - off); g.add(brS);
+      const brW = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.18, 3.4), woodM);
+      brW.position.set(-1.32 + off, y, 0); g.add(brW);
+      const brE = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.18, 3.4), woodM);
+      brE.position.set(1.32 - off, y, 0); g.add(brE);
+    }
+    const plat = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.25, 4.2), woodM);
+    plat.position.y = 9.1; g.add(plat);
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.4, 3.2), woodM);
+    cabin.position.y = 10.4; g.add(cabin);
+    const winMat = new THREE.MeshStandardMaterial({ color: 0xffc98a, emissive: 0xff9a3c, emissiveIntensity: 1.6, roughness: 0.4 });
+    for (const [wx, wz, ry] of [[0, -1.61, 0], [0, 1.61, Math.PI], [-1.61, 0, -Math.PI / 2], [1.61, 0, Math.PI / 2]]) {
+      const win = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.9, 0.06), winMat);
+      win.position.set(wx, 10.7, wz); win.rotation.y = ry; g.add(win);
+    }
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(3.1, 1.3, 4), darkM);
+    roof.position.y = 12.2; roof.rotation.y = Math.PI / 4; g.add(roof);
+    for (const [rx, rz, len, rotY] of [[0, -2.0, 4.2, 0], [0, 2.0, 4.2, 0], [-2.0, 0, 4.2, Math.PI / 2], [2.0, 0, 4.2, Math.PI / 2]]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.08, 0.08), darkM);
+      rail.position.set(rx, 10.0, rz); rail.rotation.y = rotY; g.add(rail);
+    }
+    g.position.set(x, 0, z);
+    g.rotation.y = 0.5;
+    this.scene.add(g);
+    this.addCollider(x - 1.9, 0, z - 1.9, x + 1.9, 9.4, z + 1.9, 'crate');
+    const lamp = new THREE.PointLight(0xffb46a, 14, 26, 1.6);
+    lamp.position.set(x, 10.6, z);
+    this.scene.add(lamp);
+    const beaconMat = new THREE.MeshStandardMaterial({ color: 0x550000, emissive: 0xff2211, emissiveIntensity: 0.2 });
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), beaconMat);
+    beacon.position.set(x, 13.0, z);
+    this.scene.add(beacon);
+    this._towerBeaconMat = beaconMat;
   }
 
   _wreckedCar(x, z, rot, drivable = false) {
@@ -787,7 +842,7 @@ export class World {
     }
 
     // rubble skirt: broken chunks + leaning planks
-    const rubbleMat = new THREE.MeshStandardMaterial({ color: 0x77726a, roughness: 1 });
+    const rubbleMat = this.mats.stone;
     for (let i = 0; i < 14; i++) {
       const a = rng() * Math.PI * 2;
       const r = 6.6 + rng() * 2.4;
@@ -1617,6 +1672,7 @@ export class World {
   // per-frame: flicker lights, animate embers
   update(dt, time) {
     this._updateExplosions(dt);
+    if (this._towerBeaconMat) this._towerBeaconMat.emissiveIntensity = (Math.sin(time * 2.2) > 0.4) ? 2.4 : 0.15;
     for (const l of this.lights) {
       if (l.light) {
         const n =

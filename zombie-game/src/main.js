@@ -205,7 +205,7 @@ function resetSession() {
   waves().reset();
   if (_vehicles) _vehicles.reset();
   ui.clearFeed();
-  ui.setHealth(PLAYER.maxHealth);
+  ui.setHealth(player().maxHealth, player().maxHealth);
   ui.setStamina(PLAYER.staminaMax);
   ui.setScore(0);
   ui.setKills(0);
@@ -288,6 +288,7 @@ function workshopAction(act, key, stat) {
 function syncWeaponUI() {
   const w = weapons();
   ui.setAmmo(w.ammo.mag, w.ammo.reserve, w.def.name);
+  ui.setWeaponIcon(w.current);
   ui.setWeaponSlots([...w.unlocked], w.current);
   syncTouchUI();
 }
@@ -590,6 +591,15 @@ document.getElementById('btn-multiplayer').addEventListener('click', () => ui.sh
 document.getElementById('btn-notice-close').addEventListener('click', () => ui.hideNotice());
 document.getElementById('btn-vic-next').addEventListener('click', () => deploy('campaign'));
 document.getElementById('btn-vic-menu').addEventListener('click', quitToMenu);
+// HUD action buttons (SHOP/INV/SET pause the sim first; panels stack above pause)
+const hudAct = (fn) => { if (state === 'playing') pauseGame(); fn(); };
+const openShop = () => hudAct(() => { renderWorkshop(); ui.showWorkshop(); });
+document.getElementById('btn-shop').addEventListener('click', openShop);
+document.getElementById('btn-scrap-plus').addEventListener('click', openShop);
+document.getElementById('btn-inventory').addEventListener('click', () => hudAct(() => ui.showInventory(profile)));
+document.getElementById('btn-inv-close').addEventListener('click', () => ui.hideInventory());
+document.getElementById('btn-hud-settings').addEventListener('click', () => hudAct(() => ui.showSettings()));
+document.getElementById('btn-hud-pause').addEventListener('click', () => pauseGame());
 document.getElementById('btn-achievements').addEventListener('click', () => ui.showAchievements(profile));
 document.getElementById('btn-ach-close').addEventListener('click', () => ui.hideAchievements());
 document.getElementById('btn-daily').addEventListener('click', () => {
@@ -748,8 +758,8 @@ function frame() {
     audio.tickAmbient(dt, eye);
 
     // ---- HUD ----
-    ui.setHealth(p.health);
-    ui.setStamina(p.stamina);
+    ui.setHealth(p.health, p.maxHealth);
+    ui.setStamina(p.stamina, PLAYER.staminaMax);
     ui.setScore(wav.score);
     ui.setCombo(wav.combo);
     ui.setObjective(wav.objectiveText);

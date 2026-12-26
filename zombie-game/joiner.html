@@ -12,7 +12,7 @@ button{background:#e05a2a;color:#fff;border:0;border-radius:8px;padding:16px 28p
 a.dl{color:#7dd87d;font-size:18px;font-weight:700}
 </style></head><body>
 <h1>ZOMBIE SHINU</h1>
-<p>Full AAA APK · 125 MiB · two secured parts from GitHub, joined safely in your browser.</p>
+<p>Full AAA APK · 395 MiB · two secured parts from GitHub, joined safely in your browser.</p>
 <button id="go">⬇ &nbsp;DOWNLOAD APK</button>
 <div class="bar"><i id="fill"></i></div>
 <div id="status">Tap the button — do not close this page.</div>
@@ -20,10 +20,14 @@ a.dl{color:#7dd87d;font-size:18px;font-weight:700}
 <script>
 const PARTS = [
   'https://raw.githubusercontent.com/Farook13/OmniRoute/arena/45f2c454-omniroute/zombie-shinu.apk.part1',
-  'https://raw.githubusercontent.com/Farook13/OmniRoute/arena/45f2c454-omniroute/zombie-shinu.apk.part2'
+  'https://raw.githubusercontent.com/Farook13/OmniRoute/arena/45f2c454-omniroute/zombie-shinu.apk.part2',
+  'https://raw.githubusercontent.com/Farook13/OmniRoute/arena/45f2c454-omniroute/zombie-shinu.apk.part3',
+  'https://raw.githubusercontent.com/Farook13/OmniRoute/arena/45f2c454-omniroute/zombie-shinu.apk.part4',
+  'https://raw.githubusercontent.com/Farook13/OmniRoute/arena/45f2c454-omniroute/zombie-shinu.apk.part5',
+  'https://raw.githubusercontent.com/Farook13/OmniRoute/arena/45f2c454-omniroute/zombie-shinu.apk.part6'
 ];
-const EXPECTED = 131477129;
-const SHA256 = '917a2d1c061c67b3a8b8aabd772fb46d9bf61f904318840b34cd9fe6230d8ae1';
+const EXPECTED = 413901981;
+const SHA256 = '15aa7bc0f7f87ccd8350827d8f846c1edc0900475f3d8263e6bdf5ebc92b2dc9';
 const status = document.getElementById('status');
 const fill = document.getElementById('fill');
 async function fetchPart(url, done, total) {
@@ -45,9 +49,9 @@ document.getElementById('go').addEventListener('click', async () => {
   const btn = document.getElementById('go');
   btn.disabled = true; btn.textContent = 'PLEASE WAIT…';
   try {
-    const b1 = await fetchPart(PARTS[0], 0, EXPECTED);
-    const b2 = await fetchPart(PARTS[1], b1.size, EXPECTED);
-    const blob = new Blob([b1, b2], { type: 'application/vnd.android.package-archive' });
+    const blobs = []; let done = 0;
+    for (const url of PARTS) { const b = await fetchPart(url, done, EXPECTED); blobs.push(b); done += b.size; }
+    const blob = new Blob(blobs, { type: 'application/vnd.android.package-archive' });
     status.textContent = 'Verifying file integrity…';
     const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
     const hex = [...new Uint8Array(digest)].map(x => x.toString(16).padStart(2, '0')).join('');

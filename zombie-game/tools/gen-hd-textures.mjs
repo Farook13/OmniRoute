@@ -26,6 +26,7 @@ fs.mkdirSync(OUT, { recursive: true });
 // ---- color/absorbance texture generator (runs in the page) ----
 const GENERATOR = (spec) => {
   const { size, seed, palette, octaves, patches, speckle, cracksN, crackColor, kind, lit, grain } = spec;
+  const OX = spec.ox || 0, OY = spec.oy || 0, FULL = spec.full || size;
   let a = seed >>> 0;
   const rng = () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const hash2 = (x, y, s) => { let h = (x * 374761393 + y * 668265263 + s * 974634211) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967295; };
@@ -69,13 +70,13 @@ const GENERATOR = (spec) => {
     const d = img.data;
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
-        const n = fbm(x / size, y / size, seed);
-        const m = fbm(x / size + 0.37, y / size + 0.61, seed + 777);
+        const n = fbm((OX + x) / FULL, (OY + y) / FULL, seed);
+        const m = fbm((OX + x) / FULL + 0.37, (OY + y) / FULL + 0.61, seed + 777);
         const t = Math.min(1, Math.max(0, n * 0.72 + m * 0.42 - 0.06));
         const seg = Math.min(pal.length - 2, Math.floor(t * (pal.length - 1)));
         const ft = t * (pal.length - 1) - seg;
         const i = (y * size + x) * 4;
-const gr = grain ? (hash2(x * 3 + seed, y * 3, seed ^ 31337) - 0.5) * grain : 0;
+const gr = grain ? (hash2((OX + x) * 3 + seed, (OY + y) * 3, seed ^ 31337) - 0.5) * grain : 0;
         for (let k = 0; k < 3; k++) { const v = Math.round(pal[seg][k] * (1 - ft) + pal[seg + 1][k] * ft + gr); d[i + k] = v < 0 ? 0 : v > 255 ? 255 : v; }
         d[i + 3] = 255;
       }
@@ -178,10 +179,10 @@ const gr = grain ? (hash2(x * 3 + seed, y * 3, seed ^ 31337) - 0.5) * grain : 0;
 
   // lane marking remnant + patch rects (road)
   if (kind === 'road') {
-    ctx.strokeStyle = 'rgba(205,195,145,0.30)'; ctx.lineWidth = size * 0.011;
+    if (!spec.tile) { ctx.strokeStyle = 'rgba(205,195,145,0.30)'; ctx.lineWidth = size * 0.011;
     ctx.setLineDash([size * 0.066, size * 0.086]);
     ctx.beginPath(); ctx.moveTo(size / 2, 0); ctx.lineTo(size / 2, size); ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.setLineDash([]); }
     for (let i = 0; i < 16; i++) {
       ctx.globalAlpha = 0.16; ctx.fillStyle = '#141518';
       ctx.fillRect(rng() * size * 0.9, rng() * size * 0.9, size * (0.03 + rng() * 0.09), size * (0.02 + rng() * 0.06));
@@ -304,65 +305,65 @@ const ALPHA_GENERATOR = (spec) => {
 };
 
 const SPECS = [
-  { name: 'ground', size: 4096, seed: 7001, octaves: 8, palette: ['#232a1d', '#2e3626', '#3a3527', '#465036', '#2b2f22'],
-    patches: { count: 140, colors: ['rgba(64,54,38,0.5)', 'rgba(34,42,30,0.55)'] },
-    speckle: { count: 260000, colors: ['#39412f', '#1d2118', '#4d4634', '#171b13'], alpha: 0.55 },
-    cracksN: 30, crackColor: 'rgba(16,18,12,0.6)', kind: 'ground', grassStrokes: 30000, grain: 15 },
-  { name: 'road', size: 4096, seed: 7021, octaves: 7, palette: ['#1b1d20', '#26282c', '#2f3235', '#22252a', '#191b1e'],
-    patches: { count: 50, colors: ['rgba(20,21,24,0.5)', 'rgba(48,50,54,0.35)'] },
-    speckle: { count: 280000, colors: ['#14161a', '#33373c', '#101113', '#3d4147'], alpha: 0.55 },
-    cracksN: 48, crackColor: 'rgba(8,9,10,0.65)', kind: 'road', grain: 11 },
-  { name: 'wall', size: 4096, seed: 7005, octaves: 7, palette: ['#43484d', '#565c61', '#61676c', '#3b4045'],
-    patches: { count: 60, colors: ['rgba(30,32,34,0.4)', 'rgba(100,104,108,0.3)'] },
-    speckle: { count: 200000, colors: ['#33373b', '#6a7075', '#2b2f33'], alpha: 0.5 },
-    cracksN: 26, crackColor: 'rgba(28,30,33,0.6)', kind: 'wall', grain: 9 },
-  { name: 'brick', size: 2048, seed: 7011, octaves: 4, palette: ['#6b4a3a', '#7d5540', '#5d4034'],
-    patches: { count: 40, colors: ['rgba(20,14,10,0.45)'] },
-    speckle: { count: 120000, colors: ['rgba(0,0,0,0.5)', 'rgba(255,235,210,0.35)'], alpha: 0.4 },
-    cracksN: 18, crackColor: 'rgba(16,10,8,0.55)', kind: 'brick' },
-  { name: 'metal', size: 2048, seed: 7031, octaves: 6, palette: ['#3d4247', '#4d5257', '#5f5648', '#4a4d45'],
-    patches: { count: 130, colors: ['rgba(124,62,28,0.55)', 'rgba(96,46,20,0.5)'] },
-    speckle: { count: 60000, colors: ['#5a6066', '#2f3337', '#6d5b43'], alpha: 0.5 },
-    cracksN: 8, crackColor: 'rgba(20,18,16,0.5)', kind: 'metal' },
-  { name: 'roof', size: 2048, seed: 7077, octaves: 5, palette: ['#2c2f33', '#3a3e42', '#4c4a44', '#33302e'],
-    patches: { count: 90, colors: ['rgba(110,58,26,0.45)', 'rgba(24,24,26,0.5)'] },
-    speckle: { count: 50000, colors: ['#22252a', '#55534c'], alpha: 0.5 },
-    cracksN: 6, crackColor: 'rgba(14,14,16,0.5)', kind: 'roof' },
-  { name: 'facade0', size: 2048, seed: 7103, octaves: 5, palette: ['#3a3f44', '#454b50', '#32373c', '#4d5359'],
-    patches: { count: 26, colors: ['rgba(24,26,28,0.45)'] },
-    speckle: { count: 60000, colors: ['#2b2f33', '#565d63'], alpha: 0.45 },
-    cracksN: 14, crackColor: 'rgba(20,22,25,0.6)', kind: 'facade', lit: 0.16 },
-  { name: 'facade1', size: 2048, seed: 7109, octaves: 5, palette: ['#3a3f44', '#454b50', '#32373c', '#4d5359'],
-    patches: { count: 26, colors: ['rgba(24,26,28,0.45)'] },
-    speckle: { count: 60000, colors: ['#2b2f33', '#565d63'], alpha: 0.45 },
-    cracksN: 14, crackColor: 'rgba(20,22,25,0.6)', kind: 'facade', lit: 0.10 },
-  { name: 'facade2', size: 2048, seed: 7117, octaves: 5, palette: ['#3a3f44', '#454b50', '#32373c', '#4d5359'],
-    patches: { count: 26, colors: ['rgba(24,26,28,0.45)'] },
-    speckle: { count: 60000, colors: ['#2b2f33', '#565d63'], alpha: 0.45 },
-    cracksN: 14, crackColor: 'rgba(20,22,25,0.6)', kind: 'facade', lit: 0.22 },
-  { name: 'road-rough', size: 2048, seed: 7121, octaves: 6, palette: ['#8f8f8f', '#a8a8a8', '#c9c9c9', '#9a9a9a'],
-    patches: { count: 80, colors: ['rgba(14,14,16,0.95)', 'rgba(32,32,36,0.85)'] },
-    speckle: { count: 50000, colors: ['#7d7d7d', '#d4d4d4'], alpha: 0.4 },
+  { name: 'ground', size: 8192, tile: true, seed: 7001, octaves: 9, palette: ['#232a1d', '#2e3626', '#3a3527', '#465036', '#2b2f22'],
+    patches: { count: 280, colors: ['rgba(64,54,38,0.5)', 'rgba(34,42,30,0.55)'] },
+    speckle: { count: 1040000, colors: ['#39412f', '#1d2118', '#4d4634', '#171b13'], alpha: 0.55 },
+    cracksN: 60, crackColor: 'rgba(16,18,12,0.6)', kind: 'ground', grassStrokes: 120000, grain: 15 },
+  { name: 'road', size: 8192, tile: true, seed: 7021, octaves: 8, palette: ['#1b1d20', '#26282c', '#2f3235', '#22252a', '#191b1e'],
+    patches: { count: 100, colors: ['rgba(20,21,24,0.5)', 'rgba(48,50,54,0.35)'] },
+    speckle: { count: 1120000, colors: ['#14161a', '#33373c', '#101113', '#3d4147'], alpha: 0.55 },
+    cracksN: 96, crackColor: 'rgba(8,9,10,0.65)', kind: 'road', grain: 11 },
+  { name: 'wall', size: 4096, seed: 7005, octaves: 8, palette: ['#43484d', '#565c61', '#61676c', '#3b4045'],
+    patches: { count: 120, colors: ['rgba(30,32,34,0.4)', 'rgba(100,104,108,0.3)'] },
+    speckle: { count: 800000, colors: ['#33373b', '#6a7075', '#2b2f33'], alpha: 0.5 },
+    cracksN: 52, crackColor: 'rgba(28,30,33,0.6)', kind: 'wall', grain: 9 },
+  { name: 'brick', size: 4096, seed: 7011, octaves: 4, palette: ['#6b4a3a', '#7d5540', '#5d4034'],
+    patches: { count: 80, colors: ['rgba(20,14,10,0.45)'] },
+    speckle: { count: 480000, colors: ['rgba(0,0,0,0.5)', 'rgba(255,235,210,0.35)'], alpha: 0.4 },
+    cracksN: 36, crackColor: 'rgba(16,10,8,0.55)', kind: 'brick' },
+  { name: 'metal', size: 4096, seed: 7031, octaves: 6, palette: ['#3d4247', '#4d5257', '#5f5648', '#4a4d45'],
+    patches: { count: 260, colors: ['rgba(124,62,28,0.55)', 'rgba(96,46,20,0.5)'] },
+    speckle: { count: 240000, colors: ['#5a6066', '#2f3337', '#6d5b43'], alpha: 0.5 },
+    cracksN: 16, crackColor: 'rgba(20,18,16,0.5)', kind: 'metal' },
+  { name: 'roof', size: 4096, seed: 7077, octaves: 5, palette: ['#2c2f33', '#3a3e42', '#4c4a44', '#33302e'],
+    patches: { count: 180, colors: ['rgba(110,58,26,0.45)', 'rgba(24,24,26,0.5)'] },
+    speckle: { count: 200000, colors: ['#22252a', '#55534c'], alpha: 0.5 },
+    cracksN: 12, crackColor: 'rgba(14,14,16,0.5)', kind: 'roof' },
+  { name: 'facade0', size: 4096, seed: 7103, octaves: 5, palette: ['#3a3f44', '#454b50', '#32373c', '#4d5359'],
+    patches: { count: 52, colors: ['rgba(24,26,28,0.45)'] },
+    speckle: { count: 240000, colors: ['#2b2f33', '#565d63'], alpha: 0.45 },
+    cracksN: 28, crackColor: 'rgba(20,22,25,0.6)', kind: 'facade', lit: 0.16 },
+  { name: 'facade1', size: 4096, seed: 7109, octaves: 5, palette: ['#3a3f44', '#454b50', '#32373c', '#4d5359'],
+    patches: { count: 52, colors: ['rgba(24,26,28,0.45)'] },
+    speckle: { count: 240000, colors: ['#2b2f33', '#565d63'], alpha: 0.45 },
+    cracksN: 28, crackColor: 'rgba(20,22,25,0.6)', kind: 'facade', lit: 0.10 },
+  { name: 'facade2', size: 4096, seed: 7117, octaves: 5, palette: ['#3a3f44', '#454b50', '#32373c', '#4d5359'],
+    patches: { count: 52, colors: ['rgba(24,26,28,0.45)'] },
+    speckle: { count: 240000, colors: ['#2b2f33', '#565d63'], alpha: 0.45 },
+    cracksN: 28, crackColor: 'rgba(20,22,25,0.6)', kind: 'facade', lit: 0.22 },
+  { name: 'road-rough', size: 4096, seed: 7121, octaves: 6, palette: ['#8f8f8f', '#a8a8a8', '#c9c9c9', '#9a9a9a'],
+    patches: { count: 160, colors: ['rgba(14,14,16,0.95)', 'rgba(32,32,36,0.85)'] },
+    speckle: { count: 200000, colors: ['#7d7d7d', '#d4d4d4'], alpha: 0.4 },
     cracksN: 10, crackColor: 'rgba(230,230,230,0.5)', kind: 'rough' },
-  { name: 'concrete', size: 2048, seed: 7123, octaves: 6, palette: ['#41403c', '#54524c', '#605e55', '#3a3935'],
-    patches: { count: 50, colors: ['rgba(26,25,22,0.45)', 'rgba(110,106,94,0.3)'] },
-    speckle: { count: 70000, colors: ['#2e2d29', '#6b6860'], alpha: 0.5 },
-    cracksN: 20, crackColor: 'rgba(18,18,16,0.6)', kind: 'wall' },
-  { name: 'wood', size: 1024, seed: 7129, octaves: 5, palette: ['#4d3822', '#5d4430', '#6b4a2c', '#42301e'],
-    patches: { count: 20, colors: ['rgba(20,12,6,0.4)'] },
-    speckle: { count: 30000, colors: ['#3a2812', '#7d5c36'], alpha: 0.45 },
-    cracksN: 4, crackColor: 'rgba(16,10,4,0.6)', kind: 'wood' },
+  { name: 'concrete', size: 4096, seed: 7123, octaves: 6, palette: ['#41403c', '#54524c', '#605e55', '#3a3935'],
+    patches: { count: 100, colors: ['rgba(26,25,22,0.45)', 'rgba(110,106,94,0.3)'] },
+    speckle: { count: 280000, colors: ['#2e2d29', '#6b6860'], alpha: 0.5 },
+    cracksN: 40, crackColor: 'rgba(18,18,16,0.6)', kind: 'wall' },
+  { name: 'wood', size: 2048, seed: 7129, octaves: 5, palette: ['#4d3822', '#5d4430', '#6b4a2c', '#42301e'],
+    patches: { count: 40, colors: ['rgba(20,12,6,0.4)'] },
+    speckle: { count: 120000, colors: ['#3a2812', '#7d5c36'], alpha: 0.45 },
+    cracksN: 8, crackColor: 'rgba(16,10,4,0.6)', kind: 'wood' },
 ];
 
 const ALPHA_SPECS = [
-  { name: 'leaf', size: 1024, seed: 4100, kind: 'leaf', alpha: false },
-  { name: 'leaf-alpha', size: 1024, seed: 4100, kind: 'leaf', alpha: true },
-  { name: 'grass', size: 1024, seed: 4300, kind: 'grass', alpha: false },
-  { name: 'grass-alpha', size: 1024, seed: 4300, kind: 'grass', alpha: true },
-  { name: 'ivy', size: 1024, seed: 5300, kind: 'ivy', alpha: false },
-  { name: 'ivy-alpha', size: 1024, seed: 5300, kind: 'ivy', alpha: true },
-  { name: 'chainlink', size: 512, seed: 4700, kind: 'chainlink', alpha: false },
-  { name: 'chainlink-alpha', size: 512, seed: 4700, kind: 'chainlink', alpha: true },
+  { name: 'leaf', size: 2048, seed: 4100, kind: 'leaf', alpha: false },
+  { name: 'leaf-alpha', size: 2048, seed: 4100, kind: 'leaf', alpha: true },
+  { name: 'grass', size: 2048, seed: 4300, kind: 'grass', alpha: false },
+  { name: 'grass-alpha', size: 2048, seed: 4300, kind: 'grass', alpha: true },
+  { name: 'ivy', size: 2048, seed: 5300, kind: 'ivy', alpha: false },
+  { name: 'ivy-alpha', size: 2048, seed: 5300, kind: 'ivy', alpha: true },
+  { name: 'chainlink', size: 1024, seed: 4700, kind: 'chainlink', alpha: false },
+  { name: 'chainlink-alpha', size: 1024, seed: 4700, kind: 'chainlink', alpha: true },
 ];
 
 const browser = await puppeteer.launch({
@@ -370,18 +371,36 @@ const browser = await puppeteer.launch({
   executablePath: await chromium.executablePath(), headless: 'shell',
 });
 const page = await browser.newPage();
-page.setDefaultTimeout(900000);
+page.setDefaultTimeout(3600000);
 await page.goto('about:blank');
 let total = 0;
-for (const spec of SPECS) {
+const only = process.argv[2] ? process.argv[2].split(',') : null;
+const specs = only ? SPECS.filter((s) => only.includes(s.name)) : SPECS;
+const alphaSpecs = only ? ALPHA_SPECS.filter((s) => only.includes(s.name)) : ALPHA_SPECS;
+for (const spec of specs) {
   const t0 = Date.now();
+  if (spec.tile) {
+    fs.mkdirSync('/tmp/tiles', { recursive: true });
+    const T = 4096;
+    for (const oy of [0, spec.size - T]) {
+      for (const ox of [0, spec.size - T]) {
+        const tt = Date.now();
+        const sub = { ...spec, size: T, full: spec.size, ox, oy, tile: true };
+        const du = await page.evaluate(GENERATOR, sub);
+        fs.writeFileSync(`/tmp/tiles/${spec.name}_t${ox}_${oy}.png`, Buffer.from(du.split(',')[1], 'base64'));
+        console.log(`${spec.name} tile ${ox},${oy} (${((Date.now() - tt) / 1000).toFixed(1)}s)`);
+      }
+    }
+    console.log(`${spec.name} TILES done (${((Date.now() - t0) / 1000).toFixed(1)}s) — composite at 8192 with Pillow`);
+    continue;
+  }
   const dataUrl = await page.evaluate(GENERATOR, spec);
   const buf = Buffer.from(dataUrl.split(',')[1], 'base64');
   fs.writeFileSync(path.join(OUT, spec.name + '.png'), buf);
   total += buf.length;
   console.log(`${spec.name}.png ${buf.length.toLocaleString()} B (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
 }
-for (const spec of ALPHA_SPECS) {
+for (const spec of alphaSpecs) {
   const t0 = Date.now();
   const dataUrl = await page.evaluate(ALPHA_GENERATOR, spec);
   const buf = Buffer.from(dataUrl.split(',')[1], 'base64');
